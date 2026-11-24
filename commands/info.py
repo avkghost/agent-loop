@@ -21,6 +21,7 @@ def handle_info(args):
     print("💡 Try these commands:")
     print("  python3 agent_loop.py agents      - List all available agents")
     print("  python3 agent_loop.py skills      - List all available skills")
+    print("  python3 agent_loop.py commands    - List all available commands")
     print("  python3 agent_loop.py agent code-reviewer '<goal>'")
     print("  python3 agent_loop.py skill data-analyst '<goal>'\n")
 

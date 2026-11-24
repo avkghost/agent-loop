@@ -102,11 +102,21 @@ def parse_args(args=None):
     # skills: List available skills
     skills_parser = subparsers.add_parser("skills", help="List available skills")
 
+    # command: Run a Python command handler or Markdown prompt command
+    command_parser = subparsers.add_parser("command", help="Run a custom command")
+    command_parser.add_argument("name", help="Command name")
+    command_parser.add_argument("arguments", nargs="*", help="Arguments passed to the command template")
+    command_parser.add_argument("--allow", action="store_true", help="Allow all tools")
+    command_parser.add_argument("--config", help="Config file path")
+    _add_verification_options(command_parser)
+
+    commands_parser = subparsers.add_parser("commands", help="List custom commands")
+
     # Backward compatibility: if first arg isn't a subcommand, prepend "run"
     if args is None:
         args = sys.argv[1:]
 
-    if args and args[0] not in ["run", "repl", "resume", "sessions", "inspect", "report", "tools", "config", "agent", "agents", "skill", "skills"]:
+    if args and args[0] not in ["run", "repl", "resume", "sessions", "inspect", "report", "tools", "config", "agent", "agents", "skill", "skills", "command", "commands"]:
         args = ["run"] + args
 
     return parser.parse_args(args)
@@ -156,6 +166,15 @@ def _criteria_from_path(path: str):
             print(f"   - {problem}")
         return None
     return criteria
+
+
+def _render_command_prompt(prompt: str, arguments: list) -> str:
+    """Expand the small, portable argument contract supported by Markdown commands."""
+    rendered = prompt
+    for index, argument in reversed(list(enumerate(arguments))):
+        rendered = rendered.replace(f"$ARGUMENTS[{index}]", argument)
+    rendered = rendered.replace("$ARGUMENTS", " ".join(arguments))
+    return rendered
 
 
 def _latest_results(session_id: str, run_id: str):
@@ -683,6 +702,48 @@ def _main(args=None):
                 print(f"    Allowed tools: {', '.join(skill.allowed_tools)}\n")
             else:
                 print(f"    Allowed tools: all\n")
+
+    elif command == "commands":
+        commands = load_commands()
+        if not commands:
+            print("No commands found")
+            return
+        print(f"\n🧩 Available Commands ({len(commands)} total):\n")
+        for name, item in commands.items():
+            kind = "handler" if item.handler is not None else "Markdown prompt"
+            print(f"  • {name} ({kind})\n    {item.description}\n")
+
+    elif command == "command":
+        commands = load_commands()
+        selected = commands.get(parsed.name)
+        if selected is None:
+            print(f"❌ Command not found: {parsed.name}")
+            return
+        if selected.handler is not None:
+            selected.handler(parsed.arguments)
+            return
+        if not selected.prompt:
+            print(f"❌ Command {parsed.name} has no executable handler or prompt")
+            return
+        if not _valid_cycles(parsed.verification_cycles):
+            return
+        criteria = _criteria_from_path(parsed.criteria) if parsed.criteria is not None else []
+        if criteria is None:
+            return
+        session_id = str(uuid.uuid4())
+        print(f"🧭 Session: {session_id}")
+        prompt = _render_command_prompt(selected.prompt, parsed.arguments)
+        prompt += ("\n\nRuntime constraint: use only tools available to this run. Named subagent or Task execution is not "
+                   "implicit; if no subagent tool is available, perform the workflow sequentially and state that limitation.")
+        goal = " ".join(parsed.arguments).strip() or f"Execute the {parsed.name} command workflow"
+        outcome = loop.agent_loop(
+            goal,
+            system_prompt_override=prompt,
+            session_id=session_id,
+            criteria=criteria,
+            verification_cycles=parsed.verification_cycles,
+        )
+        _report_run(outcome, session_id, criteria)
 
     elif command == "skill":
         skills = load_skills()
