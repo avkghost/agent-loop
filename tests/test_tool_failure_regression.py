@@ -26,6 +26,16 @@ def test_guardrail_does_not_drop_a_duplicate_call_silently(run_loop, streamed_re
     assert {message["tool_call_id"] for message in results} == {"call_1", "call_2"}
 
 
+def test_repeated_tool_call_stops_the_outer_loop(run_loop, streamed_response):
+    first = streamed_response(finish_reason="tool_calls", tool_calls=[tool_call("call_1")])
+    repeated = streamed_response(finish_reason="tool_calls", tool_calls=[tool_call("call_2")])
+
+    post, dispatched = run_loop([first, repeated])
+
+    assert len(post.payloads) == 2
+    assert len(dispatched) == 2
+
+
 def test_malformed_tool_arguments_are_not_dispatched_as_empty_object(run_loop, streamed_response):
     malformed = tool_call("call_bad", '{"command": "ls"')
     first = streamed_response(finish_reason="tool_calls", tool_calls=[malformed])

@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional
 
-from . import config, envelope, prompts, dispatch, render, compaction, session, execution, jobs, stream
+from . import config, envelope, prompts, dispatch, render, compaction, session, execution, jobs, stream, exploration
 from . import acceptance, instructions, terminal_input, verification
 from . import provider as provider_mod
 from . import runs
@@ -375,6 +375,7 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": f"Objective: {user_goal}"}
         ]
+    exploration_tracker = exploration.ExplorationTracker()
     if continuation:
         # A later goal in a live session: the objective and history stay, the new goal is appended
         messages.append({"role": "user", "content": f"Next goal: {user_goal}"})
@@ -397,6 +398,7 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
                 verification_results=([r.to_dict() if isinstance(r, verification.VerificationResult) else r
                                        for r in ctx.verification_results]
                                       if ctx.criteria or ctx.verification_results else None),
+                diagnostics=exploration_tracker.snapshot(),
             )
             return True
         except OSError as e:
@@ -773,9 +775,18 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
                         # Only render if not already rendered during permission handling
                         render.print_observation(observation_str)
 
+                    exploration_warning = exploration_tracker.observe(tool_name, tool_input, observation_str)
+                    if exploration_warning:
+                        observation_str += f"\n\n⚠️ {exploration_warning}"
+                        print(f"\n⚠️ {exploration_warning}")
+
                     # --- GUARDRAIL: No Progress Detection ---
-                    current_tool_call = (tool_name, str(tool_input), observation_str[:100])
-                    is_repeat = current_tool_call == previous_tool_call
+                    # Compare the requested call, not the observation: otherwise volatile output (for example a
+                    # newly-created temporary directory name) defeats the loop guardrail.
+                    current_tool_call = (tool_name, str(tool_input))
+                    # Multiple calls in one model turn are a valid batch. Compare only the first call of a
+                    # subsequent turn with the last call from the preceding turn.
+                    is_repeat = tool_index == 0 and current_tool_call == previous_tool_call
                     previous_tool_call = current_tool_call
 
                     # Append tool result to messages (every dispatched call gets one)
@@ -814,6 +825,10 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
 
                     if is_repeat:
                         render.print_guardrail_stop()
+                        ctx.recorder.end(
+                            runs.RunStatus.NEEDS_ATTENTION,
+                            "the model repeated the same tool call without making progress",
+                        )
                         # Declared calls that will not run still need a result to keep the group valid
                         for skipped in tool_calls[tool_index + 1:]:
                             messages.append({

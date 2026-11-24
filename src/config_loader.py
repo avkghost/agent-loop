@@ -54,12 +54,20 @@ def apply_config_overrides(config: Dict[str, Any]) -> None:
     # Map of config keys to config module attributes
     mappings = {
         "LM_STUDIO_URL": "LM_STUDIO_URL",
+        "LM_STUDIO_TIMEOUT": "LM_STUDIO_TIMEOUT",
+        "LM_STUDIO_CONNECT_TIMEOUT": "LM_STUDIO_CONNECT_TIMEOUT",
         "MODEL_NAME": "MODEL_NAME",
         "MAX_ITERATIONS": "MAX_ITERATIONS",
         "MAX_TOKENS": "MAX_TOKENS",
         "COMPACT_THRESHOLD": "COMPACT_THRESHOLD",
         "ALLOWED_TOOLS": "ALLOWED_TOOLS",
         "REQUEST_MAX_TOKENS": "REQUEST_MAX_TOKENS",
+        "FILE_READ_MAX_BYTES": "FILE_READ_MAX_BYTES",
+        "DIRECTORY_LIST_MAX_ENTRIES": "DIRECTORY_LIST_MAX_ENTRIES",
+        "EXPLORATION_WARNING_BYTES": "EXPLORATION_WARNING_BYTES",
+        "EXPLORATION_WARNING_CALLS": "EXPLORATION_WARNING_CALLS",
+        "EXPLORATION_REPEAT_PATH_LIMIT": "EXPLORATION_REPEAT_PATH_LIMIT",
+        "SESSION_STALE_AFTER_SECONDS": "SESSION_STALE_AFTER_SECONDS",
         "TEMPERATURE": "TEMPERATURE",
     }
 
@@ -68,8 +76,16 @@ def apply_config_overrides(config: Dict[str, Any]) -> None:
             value = config[config_key]
 
             # Type conversions for numeric values
-            if attr_name in ("MAX_ITERATIONS", "MAX_TOKENS"):
+            if attr_name in ("MAX_ITERATIONS", "MAX_TOKENS", "FILE_READ_MAX_BYTES", "DIRECTORY_LIST_MAX_ENTRIES",
+                             "EXPLORATION_WARNING_BYTES", "EXPLORATION_WARNING_CALLS", "EXPLORATION_REPEAT_PATH_LIMIT",
+                             "SESSION_STALE_AFTER_SECONDS"):
                 value = int(value)
+                if value <= 0:
+                    raise ValueError(f"{config_key} must be positive")
+            elif attr_name in ("LM_STUDIO_TIMEOUT", "LM_STUDIO_CONNECT_TIMEOUT"):
+                value = float(value)
+                if value <= 0:
+                    raise ValueError(f"{config_key} must be positive")
             elif attr_name == "REQUEST_MAX_TOKENS":
                 from .provider import validate_max_tokens
                 value = validate_max_tokens(int(value))

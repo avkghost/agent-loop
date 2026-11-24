@@ -25,6 +25,7 @@ Useful commands:
 .venv/bin/python -m src.cli repl
 .venv/bin/python -m src.cli sessions
 .venv/bin/python -m src.cli inspect <session-or-run-id>
+.venv/bin/python -m src.cli report <session-or-run-id> [--format json]
 .venv/bin/python -m src.cli resume <session-id>
 .venv/bin/python -m src.cli tools
 ```

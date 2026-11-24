@@ -3,7 +3,7 @@
 # LM Studio configuration
 LM_STUDIO_URL = "http://localhost:1234/v1/chat/completions"
 MODEL_NAME = "zai-org/glm-4.7-flash"
-LM_STUDIO_TIMEOUT = 60  # Request timeout in seconds (LM Studio can be slow)
+LM_STUDIO_TIMEOUT = 300  # Read timeout in seconds; slow streams may pause between tokens
 LM_STUDIO_CONNECT_TIMEOUT = 5  # Connection timeout
 MCP_TOOL_TIMEOUT = 30  # Maximum time to await an MCP tool response
 
@@ -21,6 +21,13 @@ COMPACT_THRESHOLD = 0.8  # Start compacting at 80% of limit
 MODEL_CONTEXT_WINDOW = 131072  # Model's context window size (currently loaded with 131K)
 # Common values: 4096 (small), 8192, 16384, 32768, 65536, 131072 (large)
 REQUEST_MAX_TOKENS = 8192  # Per-request output limit (increased for 131K context model); YAML: REQUEST_MAX_TOKENS
+# File inspection limits. Ranged reads use zero-based line offsets and return at most this many bytes.
+FILE_READ_MAX_BYTES = 1 << 20
+DIRECTORY_LIST_MAX_ENTRIES = 1000
+EXPLORATION_WARNING_BYTES = 2 << 20
+EXPLORATION_WARNING_CALLS = 12
+EXPLORATION_REPEAT_PATH_LIMIT = 3
+SESSION_STALE_AFTER_SECONDS = 600
 # Sampling temperature sent with each request. None (default) omits the field, so LM Studio's own setting applies.
 # YAML: TEMPERATURE, a number from 0 to 2, or null.
 TEMPERATURE = None

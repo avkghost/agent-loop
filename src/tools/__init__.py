@@ -184,12 +184,14 @@ Boundaries: DO NOT use this to run code. This writes a file, not executes one. U
             "type": "function",
             "function": {
                 "name": "read_file",
-                "description": """Read content from a file in the working directory.
+                "description": """Read bounded UTF-8 text from a file in the working directory.
 
 Purpose: Retrieve the full content of a file within the working directory.
 
 Inputs:
 - path (string): File path relative to working directory (restricted to working directory and below).
+- offset (integer, optional): Zero-based starting line; defaults to 0.
+- limit (integer, optional): Maximum number of lines to return. Use for large files.
 
 Examples:
 - Read Python file: read_file with path="src/main.py"
@@ -198,14 +200,26 @@ Examples:
 Edge cases & limitations:
 - Path restriction: paths must resolve within the working directory. Absolute paths and parent-dir traversal (../../../etc/passwd) are rejected.
 - File existence: returns error if the file does not exist.
+- Large files: unbounded reads are limited to 1 MiB; use offset and limit for a range.
+- Binary files: returns a concise UTF-8 validation error.
 
-Boundaries: DO NOT use this for binary files (images, PDFs, executables) — this tool returns text content only. Use run_command with cat/hexdump for binary inspection if needed.""",
+Boundaries: DO NOT use this for binary files (images, PDFs, executables) unless the user explicitly requests binary inspection. Prefer this tool over shell commands for source text.""",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "path": {
                             "type": "string",
                             "description": "File path relative to working directory"
+                        },
+                        "offset": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Zero-based starting line (default 0)"
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Maximum number of lines to return"
                         }
                     },
                     "required": ["path"]
@@ -229,9 +243,9 @@ Examples:
 
 Edge cases & limitations:
 - Path restriction: paths must resolve within the working directory. Absolute paths and parent-dir traversal are rejected.
-- Returns type (file/directory) and file size for each entry.
+- Returns type (file/directory) and file size for each entry, capped at 1000 entries.
 
-Boundaries: DO NOT use this for very large directories (1000+ entries) — use run_command with find or ls for filtering. Files are sorted alphabetically.""",
+Boundaries: Do not recursively inspect children. For large directories, use targeted search rather than reading every entry. Files are sorted alphabetically.""",
                 "parameters": {
                     "type": "object",
                     "properties": {

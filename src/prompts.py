@@ -53,6 +53,8 @@ You have access to local tools (run_command, write_file) and may have additional
 
 Some commands may require human approval and can be denied — treat a "Command denied by user." result as a signal to adapt your plan. Shell operators require one-time approval per session.
 
+**Focused repository exploration:** Prefer `list_directory` for structure and `read_file` for UTF-8 text. Start with project instructions, README files, manifests, configuration, and likely entrypoints, then search for relevant symbols before opening implementation files. Do not recursively read every file. Skip generated bundles, fonts, assets, compressed files, and binary files unless the user explicitly asks for them. For large text files, use `read_file` with line `offset` and `limit`. Use `run_command` for targeted `rg`/`find` searches or execution, not for dumping unknown file contents.
+
 **write_file(path, content)**: Write code or text directly to a file in the working directory or below. Writes the complete file content (not a partial edit). Example: write_file with path="src/module.py" and content="[file content here]". Before creating a new file, search the codebase first (run_command with grep, rg, or find) to check whether similar functionality already exists. Reuse or extend existing code rather than duplicating it. DO NOT use this to run code — use run_command for that.
 
 **Tool results format**: Tool results are JSON objects with the following structure:

@@ -3,10 +3,13 @@
 import sys
 import argparse
 import asyncio
+import json
 import uuid
+from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
-from . import acceptance, config, loop, jobs, terminal_input, verification
+from . import acceptance, compaction, config, loop, jobs, terminal_input, verification
 from .authorization import SessionAuthorization
 from .runtime import AgentRuntime, SessionError, load_mcp_config
 from .config_loader import load_config, apply_config_overrides
@@ -63,6 +66,12 @@ def parse_args(args=None):
     inspect_parser = subparsers.add_parser("inspect", help="Inspect a saved session without running it")
     inspect_parser.add_argument("session_id", help="Session ID to inspect")
 
+    # report: Summarize persisted session state without resuming or dispatching anything
+    report_parser = subparsers.add_parser("report", help="Report persisted session state")
+    report_parser.add_argument("session_id", help="Session ID or run ID to report")
+    report_parser.add_argument("--format", choices=("text", "json"), default="text",
+                               help="Report format (default: text)")
+
     # tools: List available tools
     tools_parser = subparsers.add_parser("tools", help="List available tools")
     tools_parser.add_argument("--config", help="Config file path")
@@ -95,7 +104,7 @@ def parse_args(args=None):
     if args is None:
         args = sys.argv[1:]
 
-    if args and args[0] not in ["run", "repl", "resume", "sessions", "inspect", "tools", "config", "agent", "agents", "skill", "skills"]:
+    if args and args[0] not in ["run", "repl", "resume", "sessions", "inspect", "report", "tools", "config", "agent", "agents", "skill", "skills"]:
         args = ["run"] + args
 
     return parser.parse_args(args)
@@ -247,6 +256,21 @@ def _inspect_session(session_id: str) -> None:
     print(f"📂 Session: {data.get('session_id', session_id)}")
     print(f"   goal: {data.get('goal', '')}")
     print(f"   format: {data.get('format', 'legacy')}")
+    print(f"   saved_at: {data.get('saved_at', '-')}")
+    print(f"   messages: {len(data.get('messages', []))}")
+    print(f"   estimated context tokens: {compaction.estimate_tokens(data.get('messages', []))}")
+    diagnostics = data.get("diagnostics") or {}
+    if diagnostics:
+        print(f"   exploration: {diagnostics.get('calls', 0)} calls, "
+              f"{diagnostics.get('output_bytes', 0)} output bytes, "
+              f"{diagnostics.get('warnings', 0)} warnings")
+    runs = data.get("runs", [])
+    if runs:
+        latest = runs[-1]
+        session_state = _session_state(data, latest)
+        print(f"   session state: {session_state}")
+        print(f"   latest run: {latest.get('run_id', '<missing>')} status={latest.get('status', 'unknown')} "
+              f"iteration={latest.get('iteration_count', 0)}")
     print(f"   execution records: {len(records)}")
     if not records:
         print("   no execution records")
@@ -259,6 +283,90 @@ def _inspect_session(session_id: str) -> None:
               f"status={status} category={category} origin={origin}")
         if status == "unknown":
             print(f"     outcome: {record.get('outcome')}")
+
+
+def _session_report(session_id: str, output_format: str = "text") -> None:
+    """Print a bounded report from persisted session, run, evidence, and execution records."""
+    requested_id = session_id
+    if session_id.startswith("run_"):
+        resolved = find_session_by_run_id(session_id)
+        if resolved:
+            session_id = resolved
+    try:
+        data = load_session(session_id)
+    except SessionLoadError as e:
+        print(f"❌ Cannot load session ({e.category}): {e}")
+        return
+    if not data:
+        print(f"❌ Session not found: {session_id}")
+        return
+    try:
+        validate_session_data(data)
+    except SessionValidationError as e:
+        print(f"❌ Cannot report session: {e}")
+        return
+
+    runs = [item for item in data.get("runs", []) if isinstance(item, dict)]
+    evidence = [item for item in data.get("evidence", []) if isinstance(item, dict)]
+    execution = [item for item in data.get("execution", []) if isinstance(item, dict)]
+    latest_run = runs[-1] if runs else None
+    report = {
+        "session_id": data.get("session_id", session_id),
+        "requested_id": requested_id,
+        "goal": data.get("goal", ""),
+        "format": data.get("format", "legacy"),
+        "saved_at": data.get("saved_at"),
+        "message_count": len(data.get("messages", [])),
+        "estimated_context_tokens": compaction.estimate_tokens(data.get("messages", [])),
+        "configured_context_window": config.MODEL_CONTEXT_WINDOW,
+        "runs": runs,
+        "run_status_counts": dict(Counter(item.get("status", "unknown") for item in runs)),
+        "execution_record_count": len(execution),
+        "execution_status_counts": dict(Counter(item.get("status", "unknown") for item in execution)),
+        "evidence_count": len(evidence),
+        "evidence_outcome_counts": dict(Counter(item.get("outcome", "unknown") for item in evidence)),
+        "unknown_execution_count": sum(item.get("status") == "unknown" for item in execution),
+        "diagnostics": data.get("diagnostics") or {},
+        "session_state": _session_state(data, latest_run),
+    }
+    if output_format == "json":
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return
+
+    print(f"📊 Session report: {report['session_id']}")
+    if requested_id != report["session_id"]:
+        print(f"   requested run_id: {requested_id}")
+    print(f"   goal: {report['goal']}")
+    print(f"   saved_at: {report['saved_at'] or '-'}")
+    print(f"   session state: {report['session_state']}")
+    print(f"   messages: {report['message_count']}")
+    print(f"   estimated context: {report['estimated_context_tokens']} / "
+          f"{report['configured_context_window']} tokens")
+    if report["diagnostics"]:
+        diagnostics = report["diagnostics"]
+        print(f"   exploration: {diagnostics.get('calls', 0)} calls, "
+              f"{diagnostics.get('output_bytes', 0)} output bytes, "
+              f"{diagnostics.get('warnings', 0)} warnings")
+    print(f"   runs: {len(runs)} ({report['run_status_counts'] or 'none'})")
+    for item in runs:
+        print(f"   • {item.get('run_id', '<missing>')} status={item.get('status', 'unknown')} "
+              f"iteration={item.get('iteration_count', 0)} reason={item.get('reason', '-')}")
+    print(f"   execution: {report['execution_record_count']} ({report['execution_status_counts'] or 'none'})")
+    print(f"   evidence: {report['evidence_count']} ({report['evidence_outcome_counts'] or 'none'})")
+    if report["unknown_execution_count"]:
+        print(f"   ⚠️ unknown execution outcomes: {report['unknown_execution_count']}")
+
+
+def _session_state(data, latest_run):
+    """Classify persisted activity; running-state age is advisory, not process ownership."""
+    if not latest_run or latest_run.get("status") != "running":
+        return latest_run.get("status", "no_runs") if latest_run else "no_runs"
+    saved_at = data.get("saved_at")
+    try:
+        age = (datetime.now() - datetime.fromisoformat(saved_at)).total_seconds()
+    except (TypeError, ValueError):
+        return "running-unknown-age"
+    return "stale-running" if age > config.SESSION_STALE_AFTER_SECONDS else "active"
 
 
 def _close_repl(runtime, repl_session) -> None:
@@ -313,6 +421,7 @@ def _main(args=None):
         if criteria is None:
             return
         session_id = str(uuid.uuid4())
+        print(f"🧭 Session: {session_id}")
         outcome = loop.agent_loop(goal, session_id=session_id, criteria=criteria,
                                   verification_cycles=parsed.verification_cycles)
         _report_run(outcome, session_id, criteria)
@@ -463,6 +572,9 @@ def _main(args=None):
     elif command == "inspect":
         _inspect_session(parsed.session_id)
 
+    elif command == "report":
+        _session_report(parsed.session_id, parsed.format)
+
     elif command == "tools":
         from .tools import get_all_tools
 
@@ -536,10 +648,13 @@ def _main(args=None):
             apply_config_overrides(config_data)
 
         # Run the agent with overrides
+        session_id = str(uuid.uuid4())
+        print(f"🧭 Session: {session_id}")
         _report(loop.agent_loop(
             parsed.goal,
             system_prompt_override=agent.system_prompt,
-            tool_allowlist_override=agent.tools
+            tool_allowlist_override=agent.tools,
+            session_id=session_id,
         ))
 
     elif command == "skills":
@@ -574,10 +689,13 @@ def _main(args=None):
             apply_config_overrides(config_data)
 
         # Run the skill with overrides
+        session_id = str(uuid.uuid4())
+        print(f"🧭 Session: {session_id}")
         _report(loop.agent_loop(
             parsed.goal,
             system_prompt_override=skill.system_prompt,
-            tool_allowlist_override=skill.allowed_tools
+            tool_allowlist_override=skill.allowed_tools,
+            session_id=session_id,
         ))
 
 

@@ -383,7 +383,7 @@ Key settings:
 # LLM endpoint and model
 LM_STUDIO_URL = "http://localhost:1234/v1/chat/completions"
 MODEL_NAME = "zai-org/glm-4.7-flash"
-LM_STUDIO_TIMEOUT = 60
+LM_STUDIO_TIMEOUT = 300              # Per-read timeout for streamed responses
 
 # Loop Control
 MAX_ITERATIONS = 100
@@ -403,7 +403,7 @@ ALLOW_ALL = False                      # CLI --allow flag
 
 **Important:** Update `MODEL_CONTEXT_WINDOW` to match your loaded model's actual context size. See [Token Management](#token-management) for details.
 
-The name `LM_STUDIO_URL` is retained for compatibility, but it is used as the generic API endpoint for the selected backend. The current implementation has no separate provider or authentication setting. YAML configuration files can override `LM_STUDIO_URL`, `MODEL_NAME`, `MAX_ITERATIONS`, `MAX_TOKENS`, `COMPACT_THRESHOLD`, `ALLOWED_TOOLS`, `REQUEST_MAX_TOKENS`, and `TEMPERATURE`. `MODEL_CONTEXT_WINDOW` is defined in `src/config.py` only.
+The name `LM_STUDIO_URL` is retained for compatibility, but it is used as the generic API endpoint for the selected backend. The current implementation has no separate provider or authentication setting. YAML configuration files can override `LM_STUDIO_URL`, `LM_STUDIO_TIMEOUT`, `LM_STUDIO_CONNECT_TIMEOUT`, `MODEL_NAME`, `MAX_ITERATIONS`, `MAX_TOKENS`, `COMPACT_THRESHOLD`, `ALLOWED_TOOLS`, `REQUEST_MAX_TOKENS`, and `TEMPERATURE`. `MODEL_CONTEXT_WINDOW` is defined in `src/config.py` only.
 
 **Generation parameters: who decides what.**
 - *LM Studio's sampling settings* (for example temperature when `TEMPERATURE` is unset, `top_p`, `top_k`, penalties, seed, and reasoning budget) are the default. Agent Loop never sends those fields.

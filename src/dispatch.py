@@ -147,7 +147,7 @@ def dispatch_tool(tool_name: str, tool_input: Dict[str, Any], mcp_client: Option
                     "Error: read_file requires a 'path' argument",
                     fixable=False
                 )
-            return files.read_file_safe(path)
+            return files.read_file_safe(path, tool_input.get("offset", 0), tool_input.get("limit"))
 
         if tool_name == "list_directory":
             path = tool_input.get("path", ".")

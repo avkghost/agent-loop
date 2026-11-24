@@ -138,13 +138,23 @@
   "type": "function",
   "function": {
    "name": "read_file",
-   "description": "Read content from a file in the working directory.\n\nPurpose: Retrieve the full content of a file within the working directory.\n\nInputs:\n- path (string): File path relative to working directory (restricted to working directory and below).\n\nExamples:\n- Read Python file: read_file with path=\"src/main.py\"\n- Read config: read_file with path=\"config.yaml\"\n\nEdge cases & limitations:\n- Path restriction: paths must resolve within the working directory. Absolute paths and parent-dir traversal (../../../etc/passwd) are rejected.\n- File existence: returns error if the file does not exist.\n\nBoundaries: DO NOT use this for binary files (images, PDFs, executables) \u2014 this tool returns text content only. Use run_command with cat/hexdump for binary inspection if needed.",
+   "description": "Read bounded UTF-8 text from a file in the working directory.\n\nPurpose: Retrieve the full content of a file within the working directory.\n\nInputs:\n- path (string): File path relative to working directory (restricted to working directory and below).\n- offset (integer, optional): Zero-based starting line; defaults to 0.\n- limit (integer, optional): Maximum number of lines to return. Use for large files.\n\nExamples:\n- Read Python file: read_file with path=\"src/main.py\"\n- Read config: read_file with path=\"config.yaml\"\n\nEdge cases & limitations:\n- Path restriction: paths must resolve within the working directory. Absolute paths and parent-dir traversal (../../../etc/passwd) are rejected.\n- File existence: returns error if the file does not exist.\n- Large files: unbounded reads are limited to 1 MiB; use offset and limit for a range.\n- Binary files: returns a concise UTF-8 validation error.\n\nBoundaries: DO NOT use this for binary files (images, PDFs, executables) unless the user explicitly requests binary inspection. Prefer this tool over shell commands for source text.",
    "parameters": {
     "type": "object",
     "properties": {
      "path": {
       "type": "string",
       "description": "File path relative to working directory"
+     },
+     "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Zero-based starting line (default 0)"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Maximum number of lines to return"
      }
     },
     "required": [
@@ -157,7 +167,7 @@
   "type": "function",
   "function": {
    "name": "list_directory",
-   "description": "List directory contents with file metadata.\n\nPurpose: Browse directory structure and file information as an alternative to run_command with ls.\n\nInputs:\n- path (string): Directory path relative to working directory (defaults to \".\" for current directory).\n\nExamples:\n- List current directory: list_directory with path=\".\"\n- List subdirectory: list_directory with path=\"src\"\n\nEdge cases & limitations:\n- Path restriction: paths must resolve within the working directory. Absolute paths and parent-dir traversal are rejected.\n- Returns type (file/directory) and file size for each entry.\n\nBoundaries: DO NOT use this for very large directories (1000+ entries) \u2014 use run_command with find or ls for filtering. Files are sorted alphabetically.",
+   "description": "List directory contents with file metadata.\n\nPurpose: Browse directory structure and file information as an alternative to run_command with ls.\n\nInputs:\n- path (string): Directory path relative to working directory (defaults to \".\" for current directory).\n\nExamples:\n- List current directory: list_directory with path=\".\"\n- List subdirectory: list_directory with path=\"src\"\n\nEdge cases & limitations:\n- Path restriction: paths must resolve within the working directory. Absolute paths and parent-dir traversal are rejected.\n- Returns type (file/directory) and file size for each entry, capped at 1000 entries.\n\nBoundaries: Do not recursively inspect children. For large directories, use targeted search rather than reading every entry. Files are sorted alphabetically.",
    "parameters": {
     "type": "object",
     "properties": {

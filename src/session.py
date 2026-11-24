@@ -300,7 +300,8 @@ def build_candidate(session_id: str, goal: str, messages: List[Dict[str, Any]],
                     evidence: Optional[List[Dict[str, Any]]] = None,
                     legacy_history: bool = False,
                     criteria: Optional[List[Dict[str, Any]]] = None,
-                    verification_results: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                    verification_results: Optional[List[Dict[str, Any]]] = None,
+                    diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The complete format-5 session document that would be written."""
     # ``goal`` remains display/CLI metadata for compatibility; ``objective`` is authoritative.
     document = {
@@ -316,6 +317,8 @@ def build_candidate(session_id: str, goal: str, messages: List[Dict[str, Any]],
         "legacy_history": bool(legacy_history),
         "saved_at": datetime.now().isoformat(),
     }
+    if diagnostics is not None:
+        document["diagnostics"] = diagnostics
     if document["format"] == VERIFICATION_SESSION_FORMAT:
         document["criteria"] = criteria if criteria is not None else []
         document["verification_results"] = verification_results if verification_results is not None else []
@@ -329,7 +332,8 @@ def save_session(session_id: str, goal: str, messages: List[Dict[str, Any]],
                  evidence: Optional[List[Dict[str, Any]]] = None,
                  legacy_history: bool = False,
                  criteria: Optional[List[Dict[str, Any]]] = None,
-                 verification_results: Optional[List[Dict[str, Any]]] = None) -> None:
+                 verification_results: Optional[List[Dict[str, Any]]] = None,
+                 diagnostics: Optional[Dict[str, Any]] = None) -> None:
     """Save session state to disk (format 5 or format 6 when verification state is present).
 
     The candidate is validated with the loader's own rules before anything touches the disk. An invalid
@@ -339,7 +343,7 @@ def save_session(session_id: str, goal: str, messages: List[Dict[str, Any]],
     candidate = build_candidate(session_id, goal, messages, objective=objective, summary=summary,
                                 execution=execution, runs=runs, evidence=evidence,
                                 legacy_history=legacy_history, criteria=criteria,
-                                verification_results=verification_results)
+                                verification_results=verification_results, diagnostics=diagnostics)
     validate_session_data(candidate)
 
     session_path = SESSIONS_DIR / f"{session_id}.json"

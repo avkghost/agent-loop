@@ -26,9 +26,13 @@ def _contained_target(path_str: str) -> Tuple[Optional[Path], Optional[Dict[str,
     return target, None
 
 
-def read_file_safe(path_str: str) -> Dict[str, Any]:
-    """Read a UTF-8 text file inside the working directory. Reading has no side effects."""
+def read_file_safe(path_str: str, offset: int = 0, limit: Optional[int] = None) -> Dict[str, Any]:
+    """Read bounded UTF-8 text, optionally selecting a zero-based line range."""
     try:
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            return envelope.error_validation("Error: offset must be a non-negative integer.", fixable=True)
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0):
+            return envelope.error_validation("Error: limit must be a positive integer.", fixable=True)
         target, error = _contained_target(path_str)
         if error:
             return error
@@ -40,16 +44,41 @@ def read_file_safe(path_str: str) -> Dict[str, Any]:
                 description="The file does not exist at the specified path."
             )
 
-        data = target.read_bytes()
+        max_bytes = config.FILE_READ_MAX_BYTES
+        if limit is None and target.stat().st_size > max_bytes:
+            return envelope.error_validation(
+                f"Error: {target.name} is larger than the {max_bytes}-byte read limit; use offset and limit "
+                "to read a line range.", fixable=True,
+                description="Large files must be inspected in bounded line ranges."
+            )
+        parts = []
+        consumed = 0
+        selected = 0
         try:
-            text = data.decode("utf-8")
+            with target.open("r", encoding="utf-8", newline="") as fh:
+                for line_number, line in enumerate(fh):
+                    if line_number < offset:
+                        continue
+                    if limit is not None and selected >= limit:
+                        break
+                    encoded = line.encode("utf-8")
+                    if consumed + len(encoded) > max_bytes:
+                        if not parts:
+                            return envelope.error_validation(
+                                "Error: requested line range exceeds the read limit; use a smaller limit.",
+                                fixable=True,
+                            )
+                        break
+                    parts.append(line)
+                    consumed += len(encoded)
+                    selected += 1
         except UnicodeDecodeError:
             return envelope.error_validation(
                 f"Error: {target.name} is not UTF-8 text (binary or other encoding); it cannot be read as text.",
                 fixable=False,
                 description="The file contents could not be decoded as UTF-8."
             )
-        return envelope.success(text)
+        return envelope.success("".join(parts))
 
     except PermissionError as e:
         return envelope.error_permission(
@@ -96,11 +125,16 @@ def list_directory_safe(path_str: str) -> Dict[str, Any]:
                 "size": size,
             })
 
+        total = len(entries)
+        visible = entries[:config.DIRECTORY_LIST_MAX_ENTRIES]
         listing = f"Directory: {target}\n\n"
-        for entry in entries:
+        for entry in visible:
             type_indicator = "[FILE]" if entry["type"] == "file" else "[DIR]"
             size_str = f" ({entry['size']} bytes)" if entry["size"] is not None else ""
             listing += f"{type_indicator} {entry['name']}{size_str}\n"
+        if total > len(visible):
+            listing += f"[Listing truncated: showing {len(visible)} of {total} entries; " \
+                       f"{total - len(visible)} omitted]\n"
 
         return envelope.success(listing)
 

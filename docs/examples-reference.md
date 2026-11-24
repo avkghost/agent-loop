@@ -500,7 +500,7 @@ python3 agent_loop.py run "Task" --allow
 ### Issue: Slow/timeout responses
 ```bash
 # Solution: Increase timeout in src/config.py
-LM_STUDIO_TIMEOUT = 120  # was 60
+LM_STUDIO_TIMEOUT = 300  # was 60
 
 # Then retry
 python3 agent_loop.py "Your goal"

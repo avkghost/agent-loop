@@ -62,6 +62,7 @@ python3 agent_loop.py tools                 # List available tools
 
 | Skill | Best For | Allowed Tools |
 |-------|----------|---------------|
+| `runtime-verification` | Run and smoke-test the real application | run_command, read_file, list_directory |
 | `data-analyst` | CSV, JSON, logs, metrics | run_command, read_file, list_directory |
 | `python-helper` | Format, lint Python code | run_command, read_file, write_file |
 | `research-assistant` | Information gathering | search_docs, read_file, run_command |

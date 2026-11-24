@@ -20,6 +20,8 @@ MESSAGES = [{"role": "user", "content": "hello"}]
 def _restore_config(monkeypatch):
     monkeypatch.setattr(config, "TEMPERATURE", config.TEMPERATURE)
     monkeypatch.setattr(config, "REQUEST_MAX_TOKENS", config.REQUEST_MAX_TOKENS)
+    monkeypatch.setattr(config, "LM_STUDIO_TIMEOUT", config.LM_STUDIO_TIMEOUT)
+    monkeypatch.setattr(config, "LM_STUDIO_CONNECT_TIMEOUT", config.LM_STUDIO_CONNECT_TIMEOUT)
 
 
 # --- temperature ---------------------------------------------------------------------------------------------------
@@ -90,6 +92,26 @@ def test_yaml_sets_the_output_limit_and_it_is_validated():
         with pytest.raises(ValueError):
             apply_config_overrides({"REQUEST_MAX_TOKENS": bad})
     assert config.REQUEST_MAX_TOKENS == 2048, "a refused value must not replace the configured one"
+
+
+def test_yaml_sets_lm_studio_timeouts_and_rejects_non_positive_values():
+    apply_config_overrides({"LM_STUDIO_TIMEOUT": "300", "LM_STUDIO_CONNECT_TIMEOUT": "7"})
+    assert config.LM_STUDIO_TIMEOUT == 300
+    assert config.LM_STUDIO_CONNECT_TIMEOUT == 7
+    for key in ("LM_STUDIO_TIMEOUT", "LM_STUDIO_CONNECT_TIMEOUT"):
+        with pytest.raises(ValueError):
+            apply_config_overrides({key: "0"})
+
+
+def test_yaml_sets_file_exploration_limits_and_rejects_non_positive_values(monkeypatch):
+    monkeypatch.setattr(config, "FILE_READ_MAX_BYTES", config.FILE_READ_MAX_BYTES)
+    monkeypatch.setattr(config, "DIRECTORY_LIST_MAX_ENTRIES", config.DIRECTORY_LIST_MAX_ENTRIES)
+    apply_config_overrides({"FILE_READ_MAX_BYTES": "2048", "DIRECTORY_LIST_MAX_ENTRIES": "25"})
+    assert config.FILE_READ_MAX_BYTES == 2048
+    assert config.DIRECTORY_LIST_MAX_ENTRIES == 25
+    for key in ("FILE_READ_MAX_BYTES", "DIRECTORY_LIST_MAX_ENTRIES"):
+        with pytest.raises(ValueError):
+            apply_config_overrides({key: "0"})
 
 
 def test_yaml_sets_temperature_and_null_restores_the_default():
