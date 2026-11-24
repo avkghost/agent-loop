@@ -27,11 +27,10 @@ def load_agents(agents_dir: str = "agents") -> Dict[str, Agent]:
         return agents
 
     for md_file in sorted(agents_path.glob("*.md")):
-        agent_name = md_file.stem
         try:
             agent = parse_agent_file(md_file)
             if agent:
-                agents[agent_name] = agent
+                    agents[agent.name] = agent
         except Exception as e:
             print(f"⚠️  Warning: Failed to load agent '{agent_name}': {e}")
 
@@ -56,7 +55,7 @@ def parse_agent_file(filepath: Path) -> Optional[Agent]:
         frontmatter = yaml.safe_load(frontmatter_text) or {}
 
         # Extract fields
-        name = filepath.stem
+        name = frontmatter.get('name', filepath.stem)
         model = frontmatter.get('model', 'default-model')
         temperature = float(frontmatter.get('temperature', 0.7))
         max_tokens = int(frontmatter.get('max_tokens', 4096))
