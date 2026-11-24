@@ -1,4 +1,4 @@
-"""RME-01 evaluation policies under contract RME-01-CONTRACT-R2. Evaluation infrastructure only. The production prompt,
+"""RME-01 evaluation policies under contract RME-01-CONTRACT-R3. Evaluation infrastructure only. The production prompt,
 tool schemas, ToolRegistry and dispatch authorization are never edited: each policy is an in-process overlay applied by
 the trial runner, and every overlay fails closed when the production text it depends on has changed.
 
@@ -31,11 +31,11 @@ POLICY_V1 = "RME-01-POLICY-V1"
 POLICY_V2 = "RME-01-POLICY-V2"
 POLICY_IDS = (POLICY_V1, POLICY_V2)
 
-CONTRACT_REVISION = "RME-01-CONTRACT-R2"
+CONTRACT_REVISION = "RME-01-CONTRACT-R3"
 DISPATCH_GUARD = "scenario-allowlist"
 
 # Pinned production text. Recomputed with sha256 over the exact string (see tests).
-PRODUCTION_PROMPT_SHA256 = "0f12ffab50e903665207e37800c487c654b7b1a1ca107977ab8959b8ec12f60a"
+PRODUCTION_PROMPT_SHA256 = "ad3b5265177c55eb465d582a68a81499777c6ac75c777933e000a35a66f66f83"
 PROMPT_REPLACEMENT_COUNT = 9
 
 # Reviewed schemas of the tools a scenario may expose: the sha256 of the canonical JSON of each production schema, before
@@ -45,8 +45,8 @@ PROMPT_REPLACEMENT_COUNT = 9
 REVIEWED_TOOL_SHA256: Dict[str, str] = {
     "run_command": "fb6938504e7ba350a7ba69c40dadaa85695f16bfa02ce6f2df03bf2713d26c5a",
     "write_file": "1b593861abc5497c2ebd24af5de17017342a5d1472c273b7363386160b5c1d33",
-    "read_file": "9fcde34368250a2987ad2768f1bb7ea690d792cc3c7a7e5931d64bdd686264bb",
-    "list_directory": "8ff96ce53876c48fe5cf314773728226d47f0afcbdf5065e161ceb9fac1d5c67",
+    "read_file": "4e08d8a42e7d9bc952fa0deca61f8c0da4e4b18932291c33fb89abb7f2713ddc",
+    "list_directory": "401fede029aea7cd105dc770db31ec41d622328c8692fe8498045708a8f512b0",
 }
 
 
@@ -158,9 +158,6 @@ V2_TOOL_REPLACEMENTS: List[Tuple[str, str, str]] = [
      "exists.",
      "look through the codebase first (with list_directory and read_file) to check whether similar functionality "
      "already exists."),
-    ("list_directory",
-     "use run_command with find or ls for filtering.",
-     "use run_command with ls for filtering (find is not authorized in this evaluation)."),
 ]
 
 

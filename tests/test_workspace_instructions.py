@@ -101,7 +101,7 @@ def test_the_entrypoint_links_to_wo_and_context_mode(tmp_path, home):
 
 def test_the_real_repository_entrypoint_resolves_to_its_linked_documents(home):
     found = instructions.discover(REPO, home)
-    assert found.files == ("AGENTS.md", "WO.md", "instructions/context-mode.md")
+    assert found.files == ("AGENTS.md", "instructions/workflow-orchestration.md", "instructions/context-mode.md")
 
 
 def test_nested_references_are_followed_relative_to_the_referring_file(tmp_path, home):
