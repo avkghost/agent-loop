@@ -4,6 +4,7 @@ import sys
 import argparse
 import asyncio
 import json
+import shlex
 import uuid
 from collections import Counter
 from datetime import datetime
@@ -222,6 +223,69 @@ def _render_command_prompt(prompt: str, arguments: list) -> str:
         rendered = rendered.replace(f"$ARGUMENTS[{index}]", argument)
     rendered = rendered.replace("$ARGUMENTS", " ".join(arguments))
     return rendered
+
+
+def _resolve_slash_request(text: str):
+    """Resolve a REPL slash request without starting a model run for listings.
+
+    Explicit forms are ``/command NAME ...``, ``/skill NAME ...`` and
+    ``/agent NAME ...``.  A bare ``/NAME ...`` resolves command, skill, then
+    agent, which keeps interactive use concise while remaining deterministic.
+    """
+    try:
+        parts = shlex.split(text)
+    except ValueError as exc:
+        print(f"❌ Invalid slash command: {exc}")
+        return None
+    if not parts or not parts[0].startswith("/"):
+        return None
+    verb = parts[0][1:]
+    args = parts[1:]
+    if verb in {"commands", "skills", "agents", "mcp", "help"}:
+        return {"kind": "list", "name": verb, "args": args}
+
+    commands = load_commands()
+    skills = load_skills()
+    agents = load_agents()
+    if verb in {"command", "skill", "agent"}:
+        if not args:
+            print(f"❌ /{verb} requires a name")
+            return None
+        name, remainder = args[0], args[1:]
+        selected = {"command": commands, "skill": skills, "agent": agents}[verb].get(name)
+        if selected is None:
+            print(f"❌ {verb.title()} not found: {name}")
+            return None
+        return {"kind": verb, "name": name, "args": remainder, "selected": selected}
+
+    for kind, available in (("command", commands), ("skill", skills), ("agent", agents)):
+        if verb in available:
+            return {"kind": kind, "name": verb, "args": args, "selected": available[verb]}
+    print(f"❌ Slash command not found: /{verb}. Use /commands, /skills, or /agents.")
+    return None
+
+
+def _repl_slash_listing(name: str) -> bool:
+    """Print a slash listing; return True when the request is handled."""
+    if name == "commands":
+        _print_commands()
+    elif name == "skills":
+        skills = load_skills()
+        print(f"\n💡 Available Skills ({len(skills)} total):\n")
+        for skill_name, skill in skills.items():
+            print(f"  • {skill_name} — {skill.description}")
+    elif name == "agents":
+        agents = load_agents()
+        print(f"\n🤖 Available Agents ({len(agents)} total):\n")
+        for agent_name, agent in agents.items():
+            print(f"  • {agent_name} — {get_agent_description(agent)}")
+    elif name == "mcp":
+        _print_mcp_servers()
+    elif name == "help":
+        print("Slash commands: /commands, /skills, /agents, /mcp, /command NAME [args], /skill NAME GOAL, /agent NAME GOAL")
+    else:
+        return False
+    return True
 
 
 def _latest_results(session_id: str, run_id: str):
@@ -517,7 +581,52 @@ def _main(args=None):
                     if not goal:
                         continue
 
-                    task = runtime.event_loop.create_task(repl_session.run_goal(goal))
+                    slash = _resolve_slash_request(goal) if goal.startswith("/") else None
+                    if slash is not None:
+                        if slash["kind"] == "list":
+                            _repl_slash_listing(slash["name"])
+                            continue
+                        selected = slash["selected"]
+                        arguments = slash["args"]
+                        if slash["kind"] == "command" and selected.handler is not None:
+                            selected.handler(arguments)
+                            continue
+                        if slash["kind"] == "command":
+                            if not selected.prompt:
+                                print(f"❌ Command {slash['name']} has no executable prompt")
+                                continue
+                            run_goal = " ".join(arguments).strip() or f"Execute the {slash['name']} command workflow"
+                            system_prompt = _render_command_prompt(selected.prompt, arguments)
+                            system_prompt += (
+                                "\n\nRuntime adapter instructions:\n"
+                                "- The user request has already been supplied below; do not ask for it again.\n"
+                                "- Begin the substantive workflow immediately.\n"
+                                f"- User request: {run_goal}\n"
+                            )
+                            tool_allowlist = None
+                        elif slash["kind"] == "skill":
+                            if not arguments:
+                                print(f"❌ /skill {slash['name']} requires a goal")
+                                continue
+                            run_goal = " ".join(arguments)
+                            system_prompt = selected.system_prompt
+                            tool_allowlist = selected.allowed_tools
+                        else:  # agent
+                            if not arguments:
+                                print(f"❌ /agent {slash['name']} requires a goal")
+                                continue
+                            run_goal = " ".join(arguments)
+                            system_prompt = selected.system_prompt
+                            tool_allowlist = selected.tools
+                        task = runtime.event_loop.create_task(
+                            repl_session.run_goal(
+                                run_goal,
+                                system_prompt_override=system_prompt,
+                                tool_allowlist_override=tool_allowlist,
+                            )
+                        )
+                    else:
+                        task = runtime.event_loop.create_task(repl_session.run_goal(goal))
                     try:
                         outcome = runtime.event_loop.run_until_complete(task)
                     except KeyboardInterrupt:

@@ -306,7 +306,9 @@ class AgentSession:
         return list(self._state["runs"]) if self._state else []
 
     async def run_goal(self, goal: str, criteria: Optional[list] = None,
-                       verification_cycles: int = 2) -> "runs.RunOutcome":
+                       verification_cycles: int = 2,
+                       system_prompt_override: Optional[str] = None,
+                       tool_allowlist_override: Optional[list] = None) -> "runs.RunOutcome":
         """Run one goal in this session. Cancellation interrupts the run, not the session."""
         # Check and mark busy in one step with no await in between, under the state lock
         with self._runtime._state_lock:
@@ -322,6 +324,8 @@ class AgentSession:
                 session_id=self.session_id, owner=self.session_id, keep_jobs=True,
                 authorization=self.authorization, session_goal=session_goal, continuation=continuation,
                 criteria=criteria, verification_cycles=verification_cycles,
+                system_prompt_override=system_prompt_override,
+                tool_allowlist_override=tool_allowlist_override,
                 **self._resume_kwargs())
         finally:
             self._busy = False
