@@ -1,6 +1,7 @@
 """Structured error/result envelope following MCP conventions."""
 
 import json
+import re
 from typing import Optional, Any, Dict
 
 # Error categories per lesson 2.2
@@ -89,6 +90,23 @@ def error_mcp(content: str, description: Optional[str] = None) -> Dict[str, Any]
     }
 
 
+def _is_mcp_input_validation_message(content: str) -> bool:
+    """Recognize the standard schema-validation wording used by MCP servers.
+
+    A server-side argument validation error is different from an arbitrary remote
+    failure: the request was rejected before the tool operation could run, so it
+    must not poison the run with an ``unknown`` external outcome.  Keep this
+    deliberately narrow; generic remote errors remain conservatively unknown.
+    """
+    if not isinstance(content, str):
+        return False
+    normalized = content.lower()
+    return bool(
+        re.search(r"\binvalid input\b", normalized)
+        and re.search(r"\b(expected|received|required|schema)\b", normalized)
+    ) or "correct call:" in normalized
+
+
 def mcp_result_envelope(tool_name: str, result: Any) -> Dict[str, Any]:
     """Convert an MCP SDK call result (mcp.types.CallToolResult) into an envelope, validating its structure first.
 
@@ -122,6 +140,12 @@ def mcp_result_envelope(tool_name: str, result: Any) -> Dict[str, Any]:
             return malformed
     body = "\n".join(parts)
     if is_error:
+        if _is_mcp_input_validation_message(body):
+            return error_validation(
+                body or f"MCP tool {tool_name} rejected its input.",
+                fixable=True,
+                description="The remote tool rejected the arguments before executing the operation.",
+            )
         return error_mcp(
             body or f"MCP tool {tool_name} reported an error.",
             description="The remote tool reported an error. It was not retried.",
