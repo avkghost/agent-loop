@@ -31,8 +31,8 @@ harness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(harness)
 
 # Fingerprints recorded before Policy v2 (the goal also matches the stored RME-01 GLM-15 and GLM-16 sessions).
-PRODUCTION_PROMPT_SHA = "0f12ffab50e903665207e37800c487c654b7b1a1ca107977ab8959b8ec12f60a"
-V2_PROMPT_SHA = "54f34dddbf7d58aace7c29500f3bc2f44b16c6f619ce14d288c6db45764fa19d"  # re-pinned: authorization wording
+PRODUCTION_PROMPT_SHA = "ad3b5265177c55eb465d582a68a81499777c6ac75c777933e000a35a66f66f83"
+V2_PROMPT_SHA = "26606d2cf2f757aca189ece4d7aaa9be3c56e8e9dadeb0e5471bf55bafec3a8f"  # re-pinned: bounded exploration wording
 GOAL_SHA = "27c2d4e4ca1a549f34775b00c62d642fee7a49e27ff41fd2bf9a1e311d744c32"
 CRITERIA_SHA = "7d40111f6feb46377f07ed4620e4ea034ea753420cf507d6ca40fe299093aed1"
 
@@ -125,7 +125,7 @@ def test_policy_v2_install_records_identity_and_allowlist(restore_prompt):
     assert meta["policy_id"] == "RME-01-POLICY-V2"
     assert meta["effective_prompt_sha256"] == V2_PROMPT_SHA
     assert meta["production_prompt_sha256"] == PRODUCTION_PROMPT_SHA
-    assert meta["replacements_applied"] == len(policy.V2_REPLACEMENTS) == 9
+    assert meta["replacements_applied"] == len(policy.V2_REPLACEMENTS) == 10
     assert meta["shell_allowlist"] == sorted(scenarios.TRIAL_TOOL_ALLOWLIST)
 
 

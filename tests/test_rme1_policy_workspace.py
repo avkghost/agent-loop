@@ -196,7 +196,7 @@ def test_invalid_declarations_are_refused(declared, fragment):
 
 def test_expected_metadata_records_contract_revision_source_revision_and_the_exposed_list():
     meta = policy.expected_metadata(policy.POLICY_V2, EXISTING)
-    assert meta["contract_revision"] == policy.CONTRACT_REVISION == "RME-01-CONTRACT-R2"
+    assert meta["contract_revision"] == policy.CONTRACT_REVISION == "RME-01-CONTRACT-R3"
     assert meta["source_revision"] == policy.source_fingerprint() == policy.source_revision()
     assert meta["advertised_tools"] == list(EXISTING)
     assert meta["expected_tool_schema_sha256"] == policy.tool_schema_sha256(

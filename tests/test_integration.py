@@ -175,7 +175,7 @@ class TestIntegrationAgentLoop:
                 finish_reason="tool_calls",
                 content=f"Tool call {i}",
                 tool_calls=[{"id": f"call_{i}", "function": {"name": "run_command",
-                                                             "arguments": json.dumps({"command": "echo test"})}}]
+                                                             "arguments": json.dumps({"command": f"echo test {i}"})}}]
             )
             for i in range(5)
         ]
@@ -247,7 +247,7 @@ class TestIntegrationAgentLoop:
             finish_reason="tool_calls",
             content="I'll run a command",
             tool_calls=[{"id": f"call_{i}", "function": {"name": "run_command",
-                                                      "arguments": json.dumps({"command": "echo test"})}}]
+                                                      "arguments": json.dumps({"command": f"echo test {i}"})}}]
         ) for i in range(10)]
         mock_post.side_effect = scripted_post(always_tools)
 

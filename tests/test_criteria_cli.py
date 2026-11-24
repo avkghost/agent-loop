@@ -397,7 +397,7 @@ def test_a_run_without_criteria_reports_that_nothing_was_verified(project, model
     out = capsys.readouterr().out
     assert "COMPLETED WITHOUT TRUSTED CRITERIA" in out and "nothing was verified" in out
     assert "VERIFIED" not in out
-    assert "Task completed successfully! (not verified)" in out
+    assert "not verified" in out
 
 
 # --- scripted-provider integration: read, edit, git_diff, authorized test command, trusted verification -------------

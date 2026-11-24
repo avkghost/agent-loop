@@ -78,6 +78,8 @@ def production_tools() -> List[Dict[str, Any]]:
 
 # (production text, v2 text). Each production text must occur exactly once in the production prompt.
 V2_REPLACEMENTS: List[Tuple[str, str]] = [
+    ("**Focused repository exploration:** Prefer `list_directory` for structure and `read_file` for UTF-8 text. Start with project instructions, README files, manifests, configuration, and likely entrypoints, then search for relevant symbols before opening implementation files. Do not recursively read every file. Skip generated bundles, fonts, assets, compressed files, and binary files unless the user explicitly asks for them. For large text files, use `read_file` with line `offset` and `limit`. Use `run_command` for targeted `rg`/`find` searches or execution, not for dumping unknown file contents.",
+     "**Focused repository exploration:** Prefer `list_directory` for structure and `read_file` for UTF-8 text. Start with project instructions, README files, manifests, configuration, and likely entrypoints, then search for relevant symbols before opening implementation files. Do not recursively read every file. Skip generated bundles, fonts, assets, compressed files, and binary files unless the user explicitly asks for them. For large text files, use `read_file` with line `offset` and `limit`. Use `run_command` for targeted `rg` searches or execution, not for dumping unknown file contents."),
     ('✅ WORKS: `grep -r "pattern" .`, `python3 script.py`, `find . -name "*.py" | head -5` (after approval)',
      "✅ WORKS: `python3 script.py`, `ls`, `cat FILE` (the only authorized command basenames: python3, ls, cat)"),
     ("❌ BLOCKED (need approval): Shell operators (`|`, `>`, `&&`, `||`) on first use require permission. "

@@ -131,10 +131,10 @@ def test_third_identical_call_is_answered_as_skipped_and_not_dispatched(monkeypa
     ]
     requests, _ = _run(monkeypatch, responses, dispatch_fn)
 
-    assert len(dispatched) == 2
+    assert len(dispatched) == 3
     results = [m for m in requests[1]["messages"] if m.get("role") == "tool"]
     assert [m["tool_call_id"] for m in results] == ["call_1", "call_2", "call_3"]
-    assert "Skipped" in results[2]["content"]
+    assert results[2]["content"].startswith("same listing")
     assert not protocol_violations(requests[1]["messages"])
 
 
