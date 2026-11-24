@@ -111,12 +111,13 @@ def parse_args(args=None):
     _add_verification_options(command_parser)
 
     commands_parser = subparsers.add_parser("commands", help="List custom commands")
+    mcp_parser = subparsers.add_parser("mcp", help="List configured MCP servers")
 
     # Backward compatibility: if first arg isn't a subcommand, prepend "run"
     if args is None:
         args = sys.argv[1:]
 
-    if args and args[0] not in ["run", "repl", "resume", "sessions", "inspect", "report", "tools", "config", "agent", "agents", "skill", "skills", "command", "commands"]:
+    if args and args[0] not in ["run", "repl", "resume", "sessions", "inspect", "report", "tools", "config", "agent", "agents", "skill", "skills", "command", "commands", "mcp"]:
         args = ["run"] + args
 
     return parser.parse_args(args)
@@ -139,6 +140,40 @@ def _print_commands() -> None:
     for name, item in commands.items():
         kind = "handler" if item.handler is not None else "Markdown prompt"
         print(f"  • {name} ({kind})\n    {item.description}\n")
+
+
+def _redact_mcp_value(value):
+    """Redact likely credentials before displaying MCP configuration."""
+    if isinstance(value, dict):
+        return {key: ("<redacted>" if any(token in key.lower() for token in ("key", "token", "secret", "password"))
+                      else _redact_mcp_value(item)) for key, item in value.items()}
+    if isinstance(value, list):
+        redacted = []
+        redact_next = False
+        for item in value:
+            if redact_next:
+                redacted.append("<redacted>")
+                redact_next = False
+            else:
+                redacted.append(_redact_mcp_value(item))
+            if isinstance(item, str) and item.lower().lstrip("-") in {"api-key", "token", "secret", "password"}:
+                redact_next = True
+        return redacted
+    return value
+
+
+def _print_mcp_servers() -> None:
+    """List configured MCP servers without connecting to them or exposing credentials."""
+    configured = load_mcp_config().get("mcpServers", {})
+    if not configured:
+        print("No MCP servers configured")
+        return
+    print(f"\n🔌 Configured MCP Servers ({len(configured)} total):\n")
+    for name, server in configured.items():
+        safe = _redact_mcp_value(server)
+        transport = "HTTP" if safe.get("type") == "http" or "url" in safe else "stdio"
+        print(f"  • {name} ({transport})")
+        print(f"    {json.dumps(safe, ensure_ascii=False)}\n")
 
 
 def _valid_cycles(cycles: int) -> bool:
@@ -476,6 +511,9 @@ def _main(args=None):
                     if goal.lower() in ("/commands", "commands"):
                         _print_commands()
                         continue
+                    if goal.lower() in ("/mcp", "mcp"):
+                        _print_mcp_servers()
+                        continue
                     if not goal:
                         continue
 
@@ -720,6 +758,9 @@ def _main(args=None):
 
     elif command == "commands":
         _print_commands()
+
+    elif command == "mcp":
+        _print_mcp_servers()
 
     elif command == "command":
         commands = load_commands()
