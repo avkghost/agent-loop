@@ -131,6 +131,19 @@ def test_an_error_result_is_unknown_outcome_and_keeps_the_server_message():
     assert body["description"]
 
 
+def test_schema_validation_error_is_failed_not_unknown_outcome():
+    body = envelope.mcp_result_envelope("mcp_s_t", CallToolResult(
+        content=[TextContent(
+            type="text",
+            text="Invalid input: queries: expected array, received string. Correct call: ctx_search({queries:[...]})",
+        )],
+        is_error=True,
+    ))
+    assert body["isError"] is True
+    assert body["errorCategory"] == "validation"
+    assert body["isRetryable"] is True
+
+
 @pytest.mark.parametrize("result", [
     None,
     {"content": "a dict is not an SDK result", "isError": False},

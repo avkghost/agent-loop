@@ -44,6 +44,33 @@ def test_progress_guardrail_catches_growing_empty_commands():
     assert loop_module._is_progressless_tool_repeat(previous, current)
 
 
+def test_progress_guardrail_catches_a_streak_of_git_inspection_variants():
+    history = [
+        ("run_command", {"command": f"git {subcommand}"}, "output")
+        for subcommand in ("log --oneline -5", "show HEAD", "status --short", "diff --stat",
+                           "log --graph -10", "show --stat HEAD", "status", "diff HEAD~1")
+    ]
+    current = ("run_command", {"command": "git log --format=%h -15"}, "output")
+
+    assert loop_module._is_repeated_git_inspection(history, current)
+
+
+def test_growing_empty_commands_stop_the_outer_loop(run_loop, streamed_response):
+    first = tool_call("call_1", '{"command": "tool --help | grep -v default"}')
+    second = tool_call("call_2", '{"command": "tool --help | grep -v default | grep -v default"}')
+
+    post, dispatched = run_loop(
+        [
+            streamed_response(finish_reason="tool_calls", tool_calls=[first]),
+            streamed_response(finish_reason="tool_calls", tool_calls=[second]),
+        ],
+        dispatch_fn=lambda name, args: "[Command completed with no visual output]\n[exit code 1]",
+    )
+
+    assert len(post.payloads) == 2
+    assert len(dispatched) == 2
+
+
 def test_malformed_tool_arguments_are_not_dispatched_as_empty_object(run_loop, streamed_response):
     malformed = tool_call("call_bad", '{"command": "ls"')
     first = streamed_response(finish_reason="tool_calls", tool_calls=[malformed])

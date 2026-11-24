@@ -5,7 +5,7 @@ from pathlib import Path
 from src.agents_loader import load_agents, parse_agent_file, get_agent_description
 from src.skills_loader import load_skills, parse_skill_file, parse_skill_directory
 from src.commands_loader import load_commands
-from src import dispatch
+from src import cli, dispatch
 
 
 class TestAgentLoading:
@@ -135,6 +135,25 @@ class TestCommandLoading:
         assert info_cmd.name == "info"
         assert len(info_cmd.description) > 0
         assert callable(info_cmd.handler)
+
+    def test_markdown_commands_are_loaded_as_prompt_templates(self):
+        commands = load_commands()
+        assert "design_feature" in commands
+        command = commands["design_feature"]
+        assert command.handler is None
+        assert command.prompt and "C4" in command.prompt
+        assert command.source.name == "design_feature.md"
+
+    def test_slash_requests_resolve_explicit_and_shorthand_forms(self):
+        explicit = cli._resolve_slash_request("/skill data-analyst inspect the data")
+        assert explicit["kind"] == "skill"
+        assert explicit["name"] == "data-analyst"
+        assert explicit["args"] == ["inspect", "the", "data"]
+
+        shorthand = cli._resolve_slash_request("/research_codebase trace auth")
+        assert shorthand["kind"] == "command"
+        assert shorthand["name"] == "research_codebase"
+        assert shorthand["args"] == ["trace", "auth"]
 
 
 class TestAllowedToolsEnforcement:
