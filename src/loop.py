@@ -263,7 +263,8 @@ async def agent_loop_async(user_goal: str, mcp_client: MCPClientManager, event_l
                             continuation: bool = False, criteria: Optional[list] = None,
                             verification_cycles: int = 2, resume_criteria: Optional[list] = None,
                             resume_verification_results: Optional[list] = None,
-                            orchestration: Optional[dict] = None) -> "runs.RunOutcome":
+                            orchestration: Optional[dict] = None,
+                            max_iterations: Optional[int] = None) -> "runs.RunOutcome":
     """Run one agent goal and return its RunOutcome.
 
     One-shot callers (keep_jobs=False) own their jobs: they are terminated when this run ends. A session
@@ -285,7 +286,8 @@ async def agent_loop_async(user_goal: str, mcp_client: MCPClientManager, event_l
             authorization=authorization, session_goal=session_goal, continuation=continuation,
             criteria=criteria, resume_criteria=resume_criteria,
             resume_verification_results=resume_verification_results,
-            verification_cycles=verification_cycles, orchestration=orchestration)
+            verification_cycles=verification_cycles, orchestration=orchestration,
+            max_iterations=max_iterations)
     finally:
         try:
             await provider.aclose()
@@ -327,7 +329,8 @@ async def _agent_loop_run(user_goal: str, mcp_client: MCPClientManager, event_lo
                           session_goal: Optional[str] = None, continuation: bool = False,
                           criteria: Optional[list] = None, resume_criteria: Optional[list] = None,
                           resume_verification_results: Optional[list] = None,
-                          verification_cycles: int = 2, orchestration: Optional[dict] = None) -> "runs.RunOutcome":
+                          verification_cycles: int = 2, orchestration: Optional[dict] = None,
+                          max_iterations: Optional[int] = None) -> "runs.RunOutcome":
     """Run one goal. Every exit path records a status; the final state is persisted before this returns."""
     ctx = _RunContext(user_goal, resume_runs or [], resume_evidence or [], legacy_history,
                       resume_criteria, resume_verification_results)
@@ -349,7 +352,8 @@ async def _agent_loop_run(user_goal: str, mcp_client: MCPClientManager, event_lo
                         session_id=session_id, resume_messages=resume_messages, resume_objective=resume_objective,
                         resume_summary=resume_summary, resume_execution=resume_execution, provider=provider,
                         ctx=ctx, authorization=authorization, session_goal=session_goal, continuation=continuation,
-                        verification_cycles=verification_cycles, orchestration=orchestration)
+                        verification_cycles=verification_cycles, orchestration=orchestration,
+                        max_iterations=max_iterations)
     except asyncio.CancelledError:
         ctx.recorder.end(runs.RunStatus.INTERRUPTED, "the run was cancelled before it finished")
         raise
@@ -374,7 +378,8 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
                     resume_execution: Optional[list] = None, provider: Optional[Any] = None,
                     ctx: Optional["_RunContext"] = None, authorization: Optional[SessionAuthorization] = None,
                     session_goal: Optional[str] = None, continuation: bool = False,
-                    verification_cycles: int = 2, orchestration: Optional[dict] = None) -> None:
+                    verification_cycles: int = 2, orchestration: Optional[dict] = None,
+                    max_iterations: Optional[int] = None) -> None:
     """Main agent loop (async version for MCP support).
 
     Args:
@@ -541,8 +546,13 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
     previous_tool_call = None
     recent_tool_calls = []
 
-    for iteration in range(1, config.MAX_ITERATIONS + 1):
-        render.print_iteration_header(iteration, config.MAX_ITERATIONS)
+    iteration_limit = max_iterations if max_iterations is not None else config.MAX_ITERATIONS
+    if isinstance(iteration_limit, bool) or not isinstance(iteration_limit, int) or not 1 <= iteration_limit <= config.MAX_ITERATIONS:
+        ctx.recorder.end(runs.RunStatus.NEEDS_ATTENTION,
+                         f"iteration limit must be an integer from 1 to {config.MAX_ITERATIONS}")
+        return
+    for iteration in range(1, iteration_limit + 1):
+        render.print_iteration_header(iteration, iteration_limit)
         ctx.recorder.begin_iteration(iteration)
 
         # --- CONTEXT COMPACTION ---
@@ -918,7 +928,7 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
             render.print_finish_reason_warning(finish_reason)
             break
     else:
-        ctx.recorder.end(runs.RunStatus.LIMIT_REACHED, f"the iteration limit ({config.MAX_ITERATIONS}) was reached")
+        ctx.recorder.end(runs.RunStatus.LIMIT_REACHED, f"the iteration limit ({iteration_limit}) was reached")
         render.print_max_iterations_reached()
 
 
@@ -930,7 +940,8 @@ def agent_loop(user_goal: str, system_prompt_override: Optional[str] = None, too
                criteria: Optional[list] = None, verification_cycles: int = 2,
                resume_criteria: Optional[list] = None,
                resume_verification_results: Optional[list] = None,
-               orchestration: Optional[dict] = None) -> "runs.RunOutcome":
+               orchestration: Optional[dict] = None,
+               max_iterations: Optional[int] = None) -> "runs.RunOutcome":
     """Synchronous entry point that sets up async context. Returns the run's RunOutcome.
 
     Args:
@@ -971,7 +982,7 @@ def agent_loop(user_goal: str, system_prompt_override: Optional[str] = None, too
             resume_evidence=resume_evidence, legacy_history=legacy_history,
             criteria=criteria, verification_cycles=verification_cycles,
             resume_criteria=resume_criteria, resume_verification_results=resume_verification_results,
-            orchestration=orchestration))
+            orchestration=orchestration, max_iterations=max_iterations))
 
     finally:
         # Close MCP connections

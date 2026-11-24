@@ -50,7 +50,8 @@ async def _run_children(runtime, command: Command, arguments: List[str], childre
         prompt += "\n\nRuntime restriction: do not invoke commands or orchestrated subagents; complete only this workstream."
         try:
             outcome = await child.run_goal(prompt, system_prompt_override=agent.system_prompt,
-                                           tool_allowlist_override=agent.tools)
+                                           tool_allowlist_override=agent.tools,
+                                           max_iterations=command.child_max_iterations)
             output, truncated = _bounded_output(outcome)
             return {"index": index, "output": output, "run_id": outcome.run_id,
                     "status": outcome.status, "output_truncated": truncated,

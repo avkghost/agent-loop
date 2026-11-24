@@ -19,6 +19,7 @@ class Command:
     mode: str = "prompt"
     execution: str = "concurrent"
     max_parallel: int = 2
+    child_max_iterations: int = 12
     workstreams: Optional[list] = None
 
 
@@ -108,13 +109,14 @@ def load_markdown_command(filepath: Path) -> Optional[Command]:
         if not isinstance(frontmatter, dict):
             raise CommandValidationError("frontmatter must be a YAML object")
         body = match.group(2)
-    allowed = {"name", "description", "mode", "execution", "max_parallel", "workstreams"}
+    allowed = {"name", "description", "mode", "execution", "max_parallel", "child_max_iterations", "workstreams"}
     unknown = set(frontmatter) - allowed
     if unknown:
         raise CommandValidationError(f"unknown frontmatter field(s): {', '.join(sorted(unknown))}")
     mode = frontmatter.get("mode", "prompt")
     execution = frontmatter.get("execution", "concurrent")
     max_parallel = frontmatter.get("max_parallel", 2)
+    child_max_iterations = frontmatter.get("child_max_iterations", 12)
     workstreams = frontmatter.get("workstreams")
     if mode not in {"prompt", "orchestrate"}:
         raise CommandValidationError("mode must be 'prompt' or 'orchestrate'")
@@ -122,6 +124,9 @@ def load_markdown_command(filepath: Path) -> Optional[Command]:
         raise CommandValidationError("execution must be 'concurrent' or 'sequential'")
     if isinstance(max_parallel, bool) or not isinstance(max_parallel, int) or not 1 <= max_parallel <= 4:
         raise CommandValidationError("max_parallel must be an integer from 1 to 4")
+    if (isinstance(child_max_iterations, bool) or not isinstance(child_max_iterations, int)
+            or not 1 <= child_max_iterations <= 100):
+        raise CommandValidationError("child_max_iterations must be an integer from 1 to 100")
     if mode == "orchestrate":
         if not isinstance(workstreams, list) or not 1 <= len(workstreams) <= 4:
             raise CommandValidationError("orchestrate commands require 1 to 4 workstreams")
@@ -144,5 +149,6 @@ def load_markdown_command(filepath: Path) -> Optional[Command]:
         mode=mode,
         execution=execution,
         max_parallel=max_parallel,
+        child_max_iterations=child_max_iterations,
         workstreams=workstreams,
     )

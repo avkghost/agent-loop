@@ -319,7 +319,8 @@ class AgentSession:
                        verification_cycles: int = 2,
                        system_prompt_override: Optional[str] = None,
                        tool_allowlist_override: Optional[list] = None,
-                       orchestration: Optional[dict] = None) -> "runs.RunOutcome":
+                       orchestration: Optional[dict] = None,
+                       max_iterations: Optional[int] = None) -> "runs.RunOutcome":
         """Run one goal in this session. Cancellation interrupts the run, not the session."""
         # Check and mark busy in one step with no await in between, under the state lock
         with self._runtime._state_lock:
@@ -341,6 +342,7 @@ class AgentSession:
                 criteria=criteria, verification_cycles=verification_cycles,
                 system_prompt_override=system_prompt_override,
                 tool_allowlist_override=tool_allowlist_override,
+                max_iterations=max_iterations,
                 **resume_kwargs)
         finally:
             self._busy = False
