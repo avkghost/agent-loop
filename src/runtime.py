@@ -284,6 +284,7 @@ class AgentSession:
         self._jobs_closed = False
         self._mcp_closed = False
         self._durable = True
+        self._active_task = None
 
     @property
     def closed(self) -> bool:
@@ -296,6 +297,14 @@ class AgentSession:
     @property
     def busy(self) -> bool:
         return self._busy
+
+    def cancel_goal(self) -> bool:
+        """Request cancellation of the active goal, returning whether one was active."""
+        task = self._active_task
+        if task is None or task.done():
+            return False
+        task.cancel()
+        return True
 
     def begin_closing(self) -> None:
         """Refuse new goals from now on. Called under the runtime's state lock before any cleanup runs."""
@@ -316,6 +325,7 @@ class AgentSession:
         with self._runtime._state_lock:
             self._check_usable()
             self._busy = True
+            self._active_task = asyncio.current_task()
         continuation = self._state is not None
         session_goal = self.goal if self.goal is not None else goal
         before = len(self._state["runs"]) if self._state else 0
@@ -334,6 +344,7 @@ class AgentSession:
                 **resume_kwargs)
         finally:
             self._busy = False
+            self._active_task = None
             self._reconcile(outcome, before, session_goal)
         return outcome
 

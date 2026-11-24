@@ -110,6 +110,16 @@ def run_orchestrated_command(runtime, parent, command: Command, arguments: List[
         outcome, metadata = runtime.event_loop.run_until_complete(workflow())
         parent.update_orchestration(metadata)
         return outcome
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        active_tasks = []
+        for _, child in children:
+            child.cancel_goal()
+            if child._active_task is not None:
+                active_tasks.append(child._active_task)
+        if active_tasks:
+            runtime.event_loop.run_until_complete(
+                asyncio.gather(*active_tasks, return_exceptions=True))
+        raise
     finally:
         for _, child in children:
             if not child.closed:
