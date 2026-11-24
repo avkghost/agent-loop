@@ -782,9 +782,13 @@ def _main(args=None):
         session_id = str(uuid.uuid4())
         print(f"🧭 Session: {session_id}")
         prompt = _render_command_prompt(selected.prompt, parsed.arguments)
-        prompt += ("\n\nRuntime constraint: use only tools available to this run. Named subagent or Task execution is not "
-                   "implicit; if no subagent tool is available, perform the workflow sequentially and state that limitation.")
         goal = " ".join(parsed.arguments).strip() or f"Execute the {parsed.name} command workflow"
+        prompt += ("\n\nRuntime adapter instructions:\n"
+                   "- The user request has already been supplied below; do not ask the user to provide it again.\n"
+                   "- Skip any initial readiness or intake message in this template and begin the first substantive workflow step.\n"
+                   f"- User request: {goal}\n"
+                   "- Use only tools available to this run. Named subagent or Task execution is not implicit; if no "
+                   "subagent tool is available, perform the workflow sequentially and state that limitation.")
         outcome = loop.agent_loop(
             goal,
             system_prompt_override=prompt,
