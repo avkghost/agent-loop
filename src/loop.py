@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import shlex
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -79,6 +80,31 @@ def _is_progressless_tool_repeat(previous, current) -> bool:
     empty_result = "Command completed with no visual output" in previous_observation and "exit code 1" in previous_observation
     same_empty_result = empty_result and "Command completed with no visual output" in current_observation and "exit code 1" in current_observation
     return same_empty_result and (previous_command.startswith(current_command) or current_command.startswith(previous_command))
+
+
+def _is_repeated_git_inspection(history, current) -> bool:
+    """Stop a model that keeps varying read-only Git inspection commands without changing task direction.
+
+    ``git log``/``git show`` variants can evade exact-repeat detection by changing formatting flags. A bounded
+    streak guard catches that pattern while resetting naturally when another tool or a non-inspection command runs.
+    """
+    if not isinstance(current, tuple) or len(current) < 2 or current[0] != "run_command":
+        return False
+
+    def is_git_inspection(call):
+        if not isinstance(call, tuple) or len(call) < 2 or call[0] != "run_command":
+            return False
+        command = call[1].get("command") if isinstance(call[1], dict) else None
+        if not isinstance(command, str):
+            return False
+        try:
+            tokens = shlex.split(command)
+        except ValueError:
+            return False
+        return len(tokens) >= 2 and tokens[0] == "git" and tokens[1] in {"log", "show", "status", "diff"}
+
+    recent = list(history or [])[-7:] + [current]
+    return len(recent) == 8 and all(is_git_inspection(call) for call in recent)
 
 
 # Provider-facing stand-in for a tool name that is missing or empty. It names no registered tool, so it
@@ -511,6 +537,7 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
 
     # Track previous tool call for "No Progress" guardrail
     previous_tool_call = None
+    recent_tool_calls = []
 
     for iteration in range(1, config.MAX_ITERATIONS + 1):
         render.print_iteration_header(iteration, config.MAX_ITERATIONS)
@@ -812,7 +839,16 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
                     current_tool_call = (tool_name, tool_input, observation_str)
                     # Multiple calls in one model turn are a valid batch. Compare only the first call of a
                     # subsequent turn with the last call from the preceding turn.
-                    is_repeat = tool_index == 0 and _is_progressless_tool_repeat(previous_tool_call, current_tool_call)
+                    inspection_stall = tool_index == 0 and _is_repeated_git_inspection(
+                        recent_tool_calls, current_tool_call
+                    )
+                    is_repeat = tool_index == 0 and (
+                        _is_progressless_tool_repeat(previous_tool_call, current_tool_call)
+                        or inspection_stall
+                    )
+                    if tool_index == 0:
+                        recent_tool_calls.append(current_tool_call)
+                        recent_tool_calls = recent_tool_calls[-8:]
                     previous_tool_call = current_tool_call
 
                     # Append tool result to messages (every dispatched call gets one)
