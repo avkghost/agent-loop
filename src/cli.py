@@ -129,6 +129,18 @@ def _report(outcome) -> None:
     print(f"\n🧾 Run {outcome.run_id}: {outcome.status} — {outcome.reason}")
 
 
+def _print_commands() -> None:
+    """List Python handlers and Markdown prompt commands."""
+    commands = load_commands()
+    if not commands:
+        print("No commands found")
+        return
+    print(f"\n🧩 Available Commands ({len(commands)} total):\n")
+    for name, item in commands.items():
+        kind = "handler" if item.handler is not None else "Markdown prompt"
+        print(f"  • {name} ({kind})\n    {item.description}\n")
+
+
 def _valid_cycles(cycles: int) -> bool:
     if isinstance(cycles, int) and not isinstance(cycles, bool) and 1 <= cycles <= verification.MAX_VERIFICATION_CYCLES:
         return True
@@ -461,6 +473,9 @@ def _main(args=None):
                     goal = terminal_input.read_goal("\n🎯 Enter goal (or 'exit'/'quit' to exit): ").strip()
                     if goal.lower() in ("exit", "quit"):
                         break
+                    if goal.lower() in ("/commands", "commands"):
+                        _print_commands()
+                        continue
                     if not goal:
                         continue
 
@@ -704,14 +719,7 @@ def _main(args=None):
                 print(f"    Allowed tools: all\n")
 
     elif command == "commands":
-        commands = load_commands()
-        if not commands:
-            print("No commands found")
-            return
-        print(f"\n🧩 Available Commands ({len(commands)} total):\n")
-        for name, item in commands.items():
-            kind = "handler" if item.handler is not None else "Markdown prompt"
-            print(f"  • {name} ({kind})\n    {item.description}\n")
+        _print_commands()
 
     elif command == "command":
         commands = load_commands()
