@@ -20,3 +20,5 @@ Workflow:
 5. Stop or clean up processes started for the verification when they are no longer needed.
 
 Keep exploration focused: use `list_directory` and targeted `read_file` ranges first; do not recursively read generated bundles, fonts, binaries, or every source file unless the goal explicitly requires it. Never claim success from the model's own description alone.
+
+Return the verification report directly in your final response. Do not create `/tmp` or repository report files, and do not use heredocs, redirection, command substitution, or shell backticks to manufacture a report. The available tools are for observing and testing the project; they are not a report-writing channel. Do not call `write_file` because this skill does not permit it.
