@@ -123,7 +123,8 @@ def test_length_limited_response_is_limit_reached(monkeypatch):
 
 
 def test_iteration_budget_is_limit_reached(monkeypatch):
-    outcome, _, _ = _drive(monkeypatch, [_call_reply("c1"), _call_reply("c2")], MAX_ITERATIONS=2)
+    outcome, _, _ = _drive(monkeypatch, [_call_reply("c1"), _call_reply("c2", arguments={"path": "src"})],
+                           MAX_ITERATIONS=2)
     assert outcome.run_status is S.LIMIT_REACHED and outcome.iteration_count == 2
     assert "iteration limit" in outcome.reason
 

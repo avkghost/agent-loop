@@ -105,6 +105,14 @@ def test_a_valid_document_parses_into_user_origin_criteria_without_a_run_id():
     assert all(c.origin == "user" and c.run_id == "" and c.trusted for c in parsed)
 
 
+@pytest.mark.parametrize("command", ["agent", "skill"])
+def test_named_runs_accept_trusted_criteria_options(command):
+    parsed = cli.parse_args([command, "example", "goal", "--criteria", "criteria.json",
+                             "--verification-cycles", "1"])
+    assert parsed.criteria == "criteria.json"
+    assert parsed.verification_cycles == 1
+
+
 # --- 2-4. invalid input, refused before any model request --------------------------------------------------------
 
 @pytest.mark.parametrize("text, fragment", [

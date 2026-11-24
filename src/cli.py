@@ -86,6 +86,7 @@ def parse_args(args=None):
     agent_parser.add_argument("goal", help="Goal for the agent")
     agent_parser.add_argument("--allow", action="store_true", help="Allow all tools")
     agent_parser.add_argument("--config", help="Config file path")
+    _add_verification_options(agent_parser)
 
     # agents: List available agents
     agents_parser = subparsers.add_parser("agents", help="List available agents")
@@ -96,6 +97,7 @@ def parse_args(args=None):
     skill_parser.add_argument("goal", help="Goal for the skill")
     skill_parser.add_argument("--allow", action="store_true", help="Allow all tools")
     skill_parser.add_argument("--config", help="Config file path")
+    _add_verification_options(skill_parser)
 
     # skills: List available skills
     skills_parser = subparsers.add_parser("skills", help="List available skills")
@@ -638,6 +640,12 @@ def _main(args=None):
             print(f"❌ Agent not found: {parsed.name}")
             return
 
+        if not _valid_cycles(parsed.verification_cycles):
+            return
+        criteria = _criteria_from_path(parsed.criteria) if parsed.criteria is not None else []
+        if criteria is None:
+            return
+
         agent = agents[parsed.name]
 
         # Set global overrides
@@ -650,12 +658,15 @@ def _main(args=None):
         # Run the agent with overrides
         session_id = str(uuid.uuid4())
         print(f"🧭 Session: {session_id}")
-        _report(loop.agent_loop(
+        outcome = loop.agent_loop(
             parsed.goal,
             system_prompt_override=agent.system_prompt,
             tool_allowlist_override=agent.tools,
             session_id=session_id,
-        ))
+            criteria=criteria,
+            verification_cycles=parsed.verification_cycles,
+        )
+        _report_run(outcome, session_id, criteria)
 
     elif command == "skills":
         skills = load_skills()
@@ -679,6 +690,12 @@ def _main(args=None):
             print(f"❌ Skill not found: {parsed.name}")
             return
 
+        if not _valid_cycles(parsed.verification_cycles):
+            return
+        criteria = _criteria_from_path(parsed.criteria) if parsed.criteria is not None else []
+        if criteria is None:
+            return
+
         skill = skills[parsed.name]
 
         # Set global overrides
@@ -691,12 +708,15 @@ def _main(args=None):
         # Run the skill with overrides
         session_id = str(uuid.uuid4())
         print(f"🧭 Session: {session_id}")
-        _report(loop.agent_loop(
+        outcome = loop.agent_loop(
             parsed.goal,
             system_prompt_override=skill.system_prompt,
             tool_allowlist_override=skill.allowed_tools,
             session_id=session_id,
-        ))
+            criteria=criteria,
+            verification_cycles=parsed.verification_cycles,
+        )
+        _report_run(outcome, session_id, criteria)
 
 
 if __name__ == "__main__":
