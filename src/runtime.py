@@ -104,6 +104,7 @@ def _state_from_saved(data: Dict[str, Any]) -> Dict[str, Any]:
         "execution": execution,
         "criteria": data.get("criteria", []),
         "verification_results": data.get("verification_results", []),
+        "orchestration": data.get("orchestration"),
         "runs": list(prior_runs),
         "evidence": list(prior_evidence),
         "legacy_history": bool(legacy_history),
@@ -308,7 +309,8 @@ class AgentSession:
     async def run_goal(self, goal: str, criteria: Optional[list] = None,
                        verification_cycles: int = 2,
                        system_prompt_override: Optional[str] = None,
-                       tool_allowlist_override: Optional[list] = None) -> "runs.RunOutcome":
+                       tool_allowlist_override: Optional[list] = None,
+                       orchestration: Optional[dict] = None) -> "runs.RunOutcome":
         """Run one goal in this session. Cancellation interrupts the run, not the session."""
         # Check and mark busy in one step with no await in between, under the state lock
         with self._runtime._state_lock:
@@ -319,6 +321,9 @@ class AgentSession:
         before = len(self._state["runs"]) if self._state else 0
         outcome = None
         try:
+            resume_kwargs = self._resume_kwargs()
+            if orchestration is not None:
+                resume_kwargs["orchestration"] = orchestration
             outcome = await loop.agent_loop_async(
                 goal, self._mcp, self._runtime.event_loop,
                 session_id=self.session_id, owner=self.session_id, keep_jobs=True,
@@ -326,7 +331,7 @@ class AgentSession:
                 criteria=criteria, verification_cycles=verification_cycles,
                 system_prompt_override=system_prompt_override,
                 tool_allowlist_override=tool_allowlist_override,
-                **self._resume_kwargs())
+                **resume_kwargs)
         finally:
             self._busy = False
             self._reconcile(outcome, before, session_goal)
@@ -398,7 +403,23 @@ class AgentSession:
             "legacy_history": state["legacy_history"],
             "resume_criteria": state.get("criteria", []),
             "resume_verification_results": state.get("verification_results", []),
+            "orchestration": state.get("orchestration"),
         }
+
+    def update_orchestration(self, metadata: Dict[str, Any]) -> None:
+        """Persist orchestration linkage after the synthesis run obtains its run ID."""
+        if self._state is None:
+            raise SessionError("cannot attach orchestration metadata before the parent run is saved")
+        session.save_session(
+            self.session_id, self._state["goal"], self._state["messages"],
+            objective=self._state["objective"], summary=self._state["summary"],
+            execution=self._state["execution"], runs=self._state["runs"],
+            evidence=self._state["evidence"], legacy_history=self._state["legacy_history"],
+            criteria=self._state.get("criteria"),
+            verification_results=self._state.get("verification_results"),
+            orchestration=metadata,
+        )
+        self._state = _state_from_saved(session.load_session(self.session_id))
 
     def _reconcile(self, outcome: Optional["runs.RunOutcome"], before: int, session_goal: str) -> None:
         """Reload what is durably saved after a run. Never raises, so it cannot mask the run's exception."""

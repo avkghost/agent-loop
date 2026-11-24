@@ -262,7 +262,8 @@ async def agent_loop_async(user_goal: str, mcp_client: MCPClientManager, event_l
                             keep_jobs: bool = False, session_goal: Optional[str] = None,
                             continuation: bool = False, criteria: Optional[list] = None,
                             verification_cycles: int = 2, resume_criteria: Optional[list] = None,
-                            resume_verification_results: Optional[list] = None) -> "runs.RunOutcome":
+                            resume_verification_results: Optional[list] = None,
+                            orchestration: Optional[dict] = None) -> "runs.RunOutcome":
     """Run one agent goal and return its RunOutcome.
 
     One-shot callers (keep_jobs=False) own their jobs: they are terminated when this run ends. A session
@@ -284,7 +285,7 @@ async def agent_loop_async(user_goal: str, mcp_client: MCPClientManager, event_l
             authorization=authorization, session_goal=session_goal, continuation=continuation,
             criteria=criteria, resume_criteria=resume_criteria,
             resume_verification_results=resume_verification_results,
-            verification_cycles=verification_cycles)
+            verification_cycles=verification_cycles, orchestration=orchestration)
     finally:
         try:
             await provider.aclose()
@@ -326,7 +327,7 @@ async def _agent_loop_run(user_goal: str, mcp_client: MCPClientManager, event_lo
                           session_goal: Optional[str] = None, continuation: bool = False,
                           criteria: Optional[list] = None, resume_criteria: Optional[list] = None,
                           resume_verification_results: Optional[list] = None,
-                          verification_cycles: int = 2) -> "runs.RunOutcome":
+                          verification_cycles: int = 2, orchestration: Optional[dict] = None) -> "runs.RunOutcome":
     """Run one goal. Every exit path records a status; the final state is persisted before this returns."""
     ctx = _RunContext(user_goal, resume_runs or [], resume_evidence or [], legacy_history,
                       resume_criteria, resume_verification_results)
@@ -348,7 +349,7 @@ async def _agent_loop_run(user_goal: str, mcp_client: MCPClientManager, event_lo
                         session_id=session_id, resume_messages=resume_messages, resume_objective=resume_objective,
                         resume_summary=resume_summary, resume_execution=resume_execution, provider=provider,
                         ctx=ctx, authorization=authorization, session_goal=session_goal, continuation=continuation,
-                        verification_cycles=verification_cycles)
+                        verification_cycles=verification_cycles, orchestration=orchestration)
     except asyncio.CancelledError:
         ctx.recorder.end(runs.RunStatus.INTERRUPTED, "the run was cancelled before it finished")
         raise
@@ -373,7 +374,7 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
                     resume_execution: Optional[list] = None, provider: Optional[Any] = None,
                     ctx: Optional["_RunContext"] = None, authorization: Optional[SessionAuthorization] = None,
                     session_goal: Optional[str] = None, continuation: bool = False,
-                    verification_cycles: int = 2) -> None:
+                    verification_cycles: int = 2, orchestration: Optional[dict] = None) -> None:
     """Main agent loop (async version for MCP support).
 
     Args:
@@ -451,6 +452,7 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
                                        for r in ctx.verification_results]
                                       if ctx.criteria or ctx.verification_results else None),
                 diagnostics=exploration_tracker.snapshot(),
+                orchestration=orchestration,
             )
             return True
         except OSError as e:
@@ -927,7 +929,8 @@ def agent_loop(user_goal: str, system_prompt_override: Optional[str] = None, too
                resume_evidence: Optional[list] = None, legacy_history: bool = False,
                criteria: Optional[list] = None, verification_cycles: int = 2,
                resume_criteria: Optional[list] = None,
-               resume_verification_results: Optional[list] = None) -> "runs.RunOutcome":
+               resume_verification_results: Optional[list] = None,
+               orchestration: Optional[dict] = None) -> "runs.RunOutcome":
     """Synchronous entry point that sets up async context. Returns the run's RunOutcome.
 
     Args:
@@ -967,7 +970,8 @@ def agent_loop(user_goal: str, system_prompt_override: Optional[str] = None, too
             resume_summary=resume_summary, resume_execution=resume_execution, resume_runs=resume_runs,
             resume_evidence=resume_evidence, legacy_history=legacy_history,
             criteria=criteria, verification_cycles=verification_cycles,
-            resume_criteria=resume_criteria, resume_verification_results=resume_verification_results))
+            resume_criteria=resume_criteria, resume_verification_results=resume_verification_results,
+            orchestration=orchestration))
 
     finally:
         # Close MCP connections

@@ -21,6 +21,7 @@ from .tools.mcp_client import MCPClientManager
 from .agents_loader import load_agents, get_agent_description
 from .skills_loader import load_skills
 from .commands_loader import load_commands
+from .orchestration import run_orchestrated_command
 
 
 def _add_verification_options(parser) -> None:
@@ -139,7 +140,9 @@ def _print_commands() -> None:
         return
     print(f"\n🧩 Available Commands ({len(commands)} total):\n")
     for name, item in commands.items():
-        kind = "handler" if item.handler is not None else "Markdown prompt"
+        kind = "handler" if item.handler is not None else (
+            f"Markdown orchestration ({len(item.workstreams or [])} workstreams)"
+            if item.mode == "orchestrate" else "Markdown prompt")
         print(f"  • {name} ({kind})\n    {item.description}\n")
 
 
@@ -595,6 +598,14 @@ def _main(args=None):
                             if not selected.prompt:
                                 print(f"❌ Command {slash['name']} has no executable prompt")
                                 continue
+                            if selected.mode == "orchestrate":
+                                try:
+                                    outcome = run_orchestrated_command(
+                                        runtime, repl_session, selected, arguments)
+                                    _report(outcome)
+                                except Exception as exc:
+                                    print(f"❌ Command {slash['name']} failed: {type(exc).__name__}: {exc}")
+                                continue
                             run_goal = " ".join(arguments).strip() or f"Execute the {slash['name']} command workflow"
                             system_prompt = _render_command_prompt(selected.prompt, arguments)
                             system_prompt += (
@@ -888,8 +899,23 @@ def _main(args=None):
         criteria = _criteria_from_path(parsed.criteria) if parsed.criteria is not None else []
         if criteria is None:
             return
+        if parsed.allow:
+            config.ALLOW_ALL = True
+        if parsed.config:
+            apply_config_overrides(load_config(parsed.config))
         session_id = str(uuid.uuid4())
         print(f"🧭 Session: {session_id}")
+        if selected.mode == "orchestrate":
+            runtime = AgentRuntime(mcp_config=load_mcp_config())
+            try:
+                parent = runtime.open_session(session_id)
+                outcome = run_orchestrated_command(runtime, parent, selected, parsed.arguments,
+                                                   criteria=criteria,
+                                                   verification_cycles=parsed.verification_cycles)
+                _report_run(outcome, session_id, criteria)
+            finally:
+                runtime.shutdown()
+            return
         prompt = _render_command_prompt(selected.prompt, parsed.arguments)
         goal = " ".join(parsed.arguments).strip() or f"Execute the {parsed.name} command workflow"
         prompt += ("\n\nRuntime adapter instructions:\n"

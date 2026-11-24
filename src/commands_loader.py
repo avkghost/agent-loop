@@ -1,9 +1,11 @@
 """Load custom commands from Python modules and Markdown prompt templates."""
 
 import importlib.util
+import re
 from pathlib import Path
 from typing import Dict, Any, Callable, Optional
 from dataclasses import dataclass
+import yaml
 
 
 @dataclass
@@ -14,6 +16,14 @@ class Command:
     handler: Optional[Callable] = None
     prompt: Optional[str] = None
     source: Optional[Path] = None
+    mode: str = "prompt"
+    execution: str = "concurrent"
+    max_parallel: int = 2
+    workstreams: Optional[list] = None
+
+
+class CommandValidationError(ValueError):
+    """A declarative command does not satisfy the command contract."""
 
 
 def load_commands(commands_dir: str = "commands") -> Dict[str, Command]:
@@ -84,17 +94,55 @@ def load_command_module(filepath: Path) -> Optional[Command]:
 def load_markdown_command(filepath: Path) -> Optional[Command]:
     """Load a Markdown command as a prompt template.
 
-    Markdown commands remain declarative: the loop executes their prompt with the normal runtime tools. They do not
-    gain implicit subagent or Task-tool capabilities.
+    Markdown commands remain declarative. Prompt commands execute with normal runtime tools; orchestrated commands
+    declare bounded named-agent workstreams in YAML frontmatter and are dispatched by the orchestration layer.
     """
     content = filepath.read_text(encoding="utf-8")
     if not content.strip():
         return None
-    headings = [line.strip() for line in content.splitlines() if line.startswith("#")]
+    frontmatter = {}
+    body = content
+    match = re.match(r"^---\n(.*?)\n---\n?(.*)$", content, re.DOTALL)
+    if match:
+        frontmatter = yaml.safe_load(match.group(1)) or {}
+        if not isinstance(frontmatter, dict):
+            raise CommandValidationError("frontmatter must be a YAML object")
+        body = match.group(2)
+    allowed = {"name", "description", "mode", "execution", "max_parallel", "workstreams"}
+    unknown = set(frontmatter) - allowed
+    if unknown:
+        raise CommandValidationError(f"unknown frontmatter field(s): {', '.join(sorted(unknown))}")
+    mode = frontmatter.get("mode", "prompt")
+    execution = frontmatter.get("execution", "concurrent")
+    max_parallel = frontmatter.get("max_parallel", 2)
+    workstreams = frontmatter.get("workstreams")
+    if mode not in {"prompt", "orchestrate"}:
+        raise CommandValidationError("mode must be 'prompt' or 'orchestrate'")
+    if execution not in {"concurrent", "sequential"}:
+        raise CommandValidationError("execution must be 'concurrent' or 'sequential'")
+    if isinstance(max_parallel, bool) or not isinstance(max_parallel, int) or not 1 <= max_parallel <= 4:
+        raise CommandValidationError("max_parallel must be an integer from 1 to 4")
+    if mode == "orchestrate":
+        if not isinstance(workstreams, list) or not 1 <= len(workstreams) <= 4:
+            raise CommandValidationError("orchestrate commands require 1 to 4 workstreams")
+        for index, item in enumerate(workstreams):
+            if not isinstance(item, dict) or set(item) != {"agent", "prompt"}:
+                raise CommandValidationError(f"workstreams[{index}] must contain only agent and prompt")
+            if not isinstance(item["agent"], str) or not item["agent"].strip():
+                raise CommandValidationError(f"workstreams[{index}].agent must be a non-empty string")
+            if not isinstance(item["prompt"], str) or not item["prompt"].strip():
+                raise CommandValidationError(f"workstreams[{index}].prompt must be a non-empty string")
+    elif workstreams is not None:
+        raise CommandValidationError("workstreams are only valid for orchestrate commands")
+    headings = [line.strip() for line in body.splitlines() if line.startswith("#")]
     title = headings[0].lstrip("# ").strip() if headings else filepath.stem.replace("_", " ").title()
     return Command(
-        name=filepath.stem,
-        description=title,
-        prompt=content,
+        name=frontmatter.get("name", filepath.stem),
+        description=frontmatter.get("description", title),
+        prompt=body,
         source=filepath.resolve(),
+        mode=mode,
+        execution=execution,
+        max_parallel=max_parallel,
+        workstreams=workstreams,
     )

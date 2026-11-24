@@ -130,6 +130,7 @@ def _validate_format_five(data: Dict[str, Any], messages: List[Any]) -> None:
     except ExecutionStateError as exc:
         raise SessionValidationError(f"invalid execution state: {exc}") from exc
     _validate_execution_messages(data)
+    _validate_orchestration(data.get("orchestration"))
     try:
         run_records.validate_run_history(data.get("runs"), data.get("evidence"))
     except run_records.RunRecordError as exc:
@@ -169,6 +170,35 @@ def _validate_format_six(data: Dict[str, Any], messages: List[Any]) -> None:
             required_for_run = {criterion.criterion_id for criterion in criteria if criterion.run_id == run_id and criterion.trusted}
             if not required_for_run or not required_for_run.issubset(passed):
                 raise SessionValidationError(f"verified run {run_id} lacks passed trusted criteria")
+
+
+def _validate_orchestration(value: Any) -> None:
+    """Validate optional bounded orchestration metadata without changing old session formats."""
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        raise SessionValidationError("orchestration must be an object")
+    required = {"command", "execution", "max_parallel", "workstreams", "synthesis_run_id"}
+    if set(value) != required:
+        raise SessionValidationError("orchestration has missing or unexpected fields")
+    if not isinstance(value["command"], str) or not value["command"]:
+        raise SessionValidationError("orchestration.command must be a non-empty string")
+    if value["execution"] not in ("concurrent", "sequential"):
+        raise SessionValidationError("orchestration.execution is invalid")
+    if isinstance(value["max_parallel"], bool) or not isinstance(value["max_parallel"], int) or not 1 <= value["max_parallel"] <= 4:
+        raise SessionValidationError("orchestration.max_parallel must be from 1 to 4")
+    workstreams = value["workstreams"]
+    if not isinstance(workstreams, list) or not 1 <= len(workstreams) <= 4:
+        raise SessionValidationError("orchestration.workstreams must contain 1 to 4 items")
+    for item in workstreams:
+        if not isinstance(item, dict) or set(item) != {"name", "agent", "session_id", "run_id", "status", "output_truncated"}:
+            raise SessionValidationError("orchestration workstream has invalid fields")
+        if not all(isinstance(item.get(key), str) and item.get(key) for key in ("name", "agent", "session_id", "run_id", "status")):
+            raise SessionValidationError("orchestration workstream identifiers and status must be strings")
+        if not isinstance(item["output_truncated"], bool):
+            raise SessionValidationError("orchestration output_truncated must be boolean")
+    if not isinstance(value["synthesis_run_id"], str) or not value["synthesis_run_id"]:
+        raise SessionValidationError("orchestration.synthesis_run_id must be a non-empty string")
 
 
 def _validate_evidence_references(data: Dict[str, Any], journal: ExecutionJournal) -> None:
@@ -301,7 +331,8 @@ def build_candidate(session_id: str, goal: str, messages: List[Dict[str, Any]],
                     legacy_history: bool = False,
                     criteria: Optional[List[Dict[str, Any]]] = None,
                     verification_results: Optional[List[Dict[str, Any]]] = None,
-                    diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                    diagnostics: Optional[Dict[str, Any]] = None,
+                    orchestration: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The complete format-5 session document that would be written."""
     # ``goal`` remains display/CLI metadata for compatibility; ``objective`` is authoritative.
     document = {
@@ -319,6 +350,8 @@ def build_candidate(session_id: str, goal: str, messages: List[Dict[str, Any]],
     }
     if diagnostics is not None:
         document["diagnostics"] = diagnostics
+    if orchestration is not None:
+        document["orchestration"] = orchestration
     if document["format"] == VERIFICATION_SESSION_FORMAT:
         document["criteria"] = criteria if criteria is not None else []
         document["verification_results"] = verification_results if verification_results is not None else []
@@ -333,7 +366,8 @@ def save_session(session_id: str, goal: str, messages: List[Dict[str, Any]],
                  legacy_history: bool = False,
                  criteria: Optional[List[Dict[str, Any]]] = None,
                  verification_results: Optional[List[Dict[str, Any]]] = None,
-                 diagnostics: Optional[Dict[str, Any]] = None) -> None:
+                 diagnostics: Optional[Dict[str, Any]] = None,
+                 orchestration: Optional[Dict[str, Any]] = None) -> None:
     """Save session state to disk (format 5 or format 6 when verification state is present).
 
     The candidate is validated with the loader's own rules before anything touches the disk. An invalid
@@ -343,7 +377,8 @@ def save_session(session_id: str, goal: str, messages: List[Dict[str, Any]],
     candidate = build_candidate(session_id, goal, messages, objective=objective, summary=summary,
                                 execution=execution, runs=runs, evidence=evidence,
                                 legacy_history=legacy_history, criteria=criteria,
-                                verification_results=verification_results, diagnostics=diagnostics)
+                                verification_results=verification_results, diagnostics=diagnostics,
+                                orchestration=orchestration)
     validate_session_data(candidate)
 
     session_path = SESSIONS_DIR / f"{session_id}.json"
