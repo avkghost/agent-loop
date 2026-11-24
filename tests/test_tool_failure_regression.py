@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from src import dispatch as dispatch_module
+from src import dispatch as dispatch_module, loop as loop_module
 
 
 def tool_call(call_id="call_1", arguments='{"command": "echo ok"}'):
@@ -34,6 +34,14 @@ def test_repeated_tool_call_stops_the_outer_loop(run_loop, streamed_response):
 
     assert len(post.payloads) == 2
     assert len(dispatched) == 2
+
+
+def test_progress_guardrail_catches_growing_empty_commands():
+    empty = "{\"content\": \"[Command completed with no visual output]\\n[exit code 1]\"}"
+    previous = ("run_command", {"command": "tool --help | grep -v default"}, empty)
+    current = ("run_command", {"command": "tool --help | grep -v default | grep -v default"}, empty)
+
+    assert loop_module._is_progressless_tool_repeat(previous, current)
 
 
 def test_malformed_tool_arguments_are_not_dispatched_as_empty_object(run_loop, streamed_response):

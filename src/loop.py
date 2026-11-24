@@ -55,6 +55,32 @@ def check_goal(goal: str) -> str:
     return goal
 
 
+def _is_progressless_tool_repeat(previous, current) -> bool:
+    """Recognize exact repeats and growing command variants with the same empty result.
+
+    A model may try to make progress by appending another filter to a command that already returned no output.
+    Treating only byte-identical calls as repeats allows that loop to run until the iteration limit.
+    """
+    if not previous or previous[0] != current[0]:
+        return False
+    if previous[1] == current[1]:
+        return True
+    if current[0] != "run_command":
+        return False
+    previous_input, current_input = previous[1], current[1]
+    if not isinstance(previous_input, dict) or not isinstance(current_input, dict):
+        return False
+    previous_command = previous_input.get("command")
+    current_command = current_input.get("command")
+    if not isinstance(previous_command, str) or not isinstance(current_command, str):
+        return False
+    previous_observation = previous[2]
+    current_observation = current[2]
+    empty_result = "Command completed with no visual output" in previous_observation and "exit code 1" in previous_observation
+    same_empty_result = empty_result and "Command completed with no visual output" in current_observation and "exit code 1" in current_observation
+    return same_empty_result and (previous_command.startswith(current_command) or current_command.startswith(previous_command))
+
+
 # Provider-facing stand-in for a tool name that is missing or empty. It names no registered tool, so it
 # cannot be dispatched, and the call is answered by its rejection result as before.
 INVALID_CALL_NAME = "invalid_tool_call"
@@ -783,10 +809,10 @@ async def _run_body(user_goal: str, mcp_client: MCPClientManager, event_loop: as
                     # --- GUARDRAIL: No Progress Detection ---
                     # Compare the requested call, not the observation: otherwise volatile output (for example a
                     # newly-created temporary directory name) defeats the loop guardrail.
-                    current_tool_call = (tool_name, str(tool_input))
+                    current_tool_call = (tool_name, tool_input, observation_str)
                     # Multiple calls in one model turn are a valid batch. Compare only the first call of a
                     # subsequent turn with the last call from the preceding turn.
-                    is_repeat = tool_index == 0 and current_tool_call == previous_tool_call
+                    is_repeat = tool_index == 0 and _is_progressless_tool_repeat(previous_tool_call, current_tool_call)
                     previous_tool_call = current_tool_call
 
                     # Append tool result to messages (every dispatched call gets one)
