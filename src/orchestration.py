@@ -103,7 +103,8 @@ def run_orchestrated_command(runtime, parent, command: Command, arguments: List[
                       "Workstream findings:\n" + "\n\n".join(findings))
         goal = " ".join(arguments).strip() or f"Execute the {command.name} workflow"
         outcome = await parent.run_goal(goal, criteria=criteria, verification_cycles=verification_cycles,
-                                        system_prompt_override=synthesis, orchestration=metadata)
+                                        system_prompt_override=synthesis, orchestration=metadata,
+                                        max_iterations=command.child_max_iterations)
         metadata["synthesis_run_id"] = outcome.run_id
         return outcome, metadata
 
@@ -112,6 +113,9 @@ def run_orchestrated_command(runtime, parent, command: Command, arguments: List[
         parent.update_orchestration(metadata)
         return outcome
     except (KeyboardInterrupt, asyncio.CancelledError):
+        # The parent synthesis task is the workflow task itself; cancelling it and giving the loop one turn lets
+        # AgentSession.run_goal execute its durable reconciliation finally block. It must not be gathered here.
+        parent.cancel_goal()
         active_tasks = []
         for _, child in children:
             child.cancel_goal()
@@ -120,6 +124,7 @@ def run_orchestrated_command(runtime, parent, command: Command, arguments: List[
         if active_tasks:
             runtime.event_loop.run_until_complete(
                 asyncio.gather(*active_tasks, return_exceptions=True))
+        runtime.event_loop.run_until_complete(asyncio.sleep(0))
         raise
     finally:
         for _, child in children:
