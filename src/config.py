@@ -1,5 +1,21 @@
 """Configuration and global state for the agent loop."""
 
+import os
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    """Read a positive integer environment override with an actionable error."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a positive integer, got {raw!r}") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {raw!r}")
+    return value
+
 # LM Studio configuration
 LM_STUDIO_URL = "http://localhost:1234/v1/chat/completions"
 MODEL_NAME = "zai-org/glm-4.7-flash"
@@ -13,7 +29,7 @@ LM_STUDIO_RETRY_BACKOFF = 2.0  # Backoff multiplier (1st retry: 10s, 2nd: 20s)
 LM_STUDIO_RETRY_BASE = 10  # Initial backoff in seconds
 
 # Loop control
-MAX_ITERATIONS = 100
+MAX_ITERATIONS = _positive_int_env("MAX_ITERATIONS", 100)
 MAX_TOKENS = 131072  # Total conversation budget
 COMPACT_THRESHOLD = 0.8  # Start compacting at 80% of limit
 

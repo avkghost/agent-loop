@@ -31,6 +31,21 @@ def _add_verification_options(parser) -> None:
                         help=f"verification cycles, 1 to {verification.MAX_VERIFICATION_CYCLES} (default 2)")
 
 
+def _positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
+def _add_iteration_option(parser) -> None:
+    parser.add_argument("--max-iterations", type=_positive_int, metavar="N",
+                        help="maximum agent-loop iterations for this invocation")
+
+
 def parse_args(args=None):
     """Parse command-line arguments with subcommands."""
     parser = argparse.ArgumentParser(
@@ -46,6 +61,7 @@ def parse_args(args=None):
     run_parser.add_argument("--allow", action="store_true", help="Allow all tools")
     run_parser.add_argument("--config", help="Config file path")
     run_parser.add_argument("--cache", action="store_true", help="Enable response caching")
+    _add_iteration_option(run_parser)
     _add_verification_options(run_parser)
 
     # repl: Interactive REPL mode
@@ -53,12 +69,14 @@ def parse_args(args=None):
     repl_parser.add_argument("--allow", action="store_true", help="Allow all tools")
     repl_parser.add_argument("--config", help="Config file path")
     repl_parser.add_argument("--cache", action="store_true", help="Enable response caching")
+    _add_iteration_option(repl_parser)
 
     # resume: Resume a saved session
     resume_parser = subparsers.add_parser("resume", help="Resume a saved session")
     resume_parser.add_argument("session_id", help="Session ID to resume")
     resume_parser.add_argument("--allow", action="store_true", help="Allow all tools")
     resume_parser.add_argument("--cache", action="store_true", help="Enable response caching")
+    _add_iteration_option(resume_parser)
     _add_verification_options(resume_parser)
 
     # sessions: List saved sessions
@@ -88,6 +106,7 @@ def parse_args(args=None):
     agent_parser.add_argument("goal", help="Goal for the agent")
     agent_parser.add_argument("--allow", action="store_true", help="Allow all tools")
     agent_parser.add_argument("--config", help="Config file path")
+    _add_iteration_option(agent_parser)
     _add_verification_options(agent_parser)
 
     # agents: List available agents
@@ -99,6 +118,7 @@ def parse_args(args=None):
     skill_parser.add_argument("goal", help="Goal for the skill")
     skill_parser.add_argument("--allow", action="store_true", help="Allow all tools")
     skill_parser.add_argument("--config", help="Config file path")
+    _add_iteration_option(skill_parser)
     _add_verification_options(skill_parser)
 
     # skills: List available skills
@@ -110,6 +130,7 @@ def parse_args(args=None):
     command_parser.add_argument("arguments", nargs="*", help="Arguments passed to the command template")
     command_parser.add_argument("--allow", action="store_true", help="Allow all tools")
     command_parser.add_argument("--config", help="Config file path")
+    _add_iteration_option(command_parser)
     _add_verification_options(command_parser)
 
     commands_parser = subparsers.add_parser("commands", help="List custom commands")
@@ -542,6 +563,8 @@ def _main(args=None):
     # Set global flags
     if hasattr(parsed, "allow") and parsed.allow:
         config.ALLOW_ALL = True
+    if hasattr(parsed, "max_iterations") and parsed.max_iterations is not None:
+        config.MAX_ITERATIONS = parsed.max_iterations
 
     # Handle commands
     if command == "run":
