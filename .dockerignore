@@ -15,3 +15,4 @@ implementation/
 .env
 .env.*
 mcp_servers.json
+.thoughts

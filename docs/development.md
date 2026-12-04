@@ -3,6 +3,7 @@
 ## Test suite
 
 ```bash
+# Run the repository tests only; archived evaluation workspaces are not tests.
 .venv/bin/python -m pytest -p no:cacheprovider tests -q
 ```
 
@@ -12,7 +13,8 @@ Subprocess crash tests verify observable recovery integrity; they do not prove
 hardware power-loss guarantees.
 
 The standalone Evidence-to-Claim runners under `tools/` use pinned sessions
-and immutable hashes. Keep reasoning disabled for local GLM/Qwen pilots when
-the model is prone to looping, and accept only provenance-checked scoring.
+and immutable hashes. Accept only provenance-checked scoring. Evaluation
+fixtures under `evaluation/` may require Docker and are separate from the
+repository test suite.
 
 Use extended commit messages with `[*]`, `[+]`, `[!]`, and `Tests:` sections.

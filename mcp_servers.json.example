@@ -15,6 +15,14 @@
         "-y",
         "context-mode"
       ]
+    },
+    "remote-example": {
+      "type": "http",
+      "url": "https://example.invalid/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_TOKEN"
+      },
+      "timeout": 30
     }
   }
 }

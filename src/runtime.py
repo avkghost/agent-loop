@@ -298,6 +298,11 @@ class AgentSession:
     def busy(self) -> bool:
         return self._busy
 
+    @property
+    def mcp_client(self) -> Any:
+        """The session-owned MCP manager for diagnostics and explicit MCP commands."""
+        return self._mcp
+
     def cancel_goal(self) -> bool:
         """Request cancellation of the active goal, returning whether one was active."""
         task = self._active_task

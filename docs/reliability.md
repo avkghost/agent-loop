@@ -20,6 +20,19 @@ automatically redispatches them. MCP validation failures before submission are
 local failures; timeout, disconnect, malformed response, and remote error after
 submission remain conservative.
 
+Schema-validation responses that explicitly reject malformed MCP arguments are
+classified as retryable validation failures rather than unknown side effects.
+Generic remote MCP errors remain unknown because a remote error does not prove
+that an operation did not begin.
+
+## Progress and exploration boundaries
+
+The loop stops when it detects exact repeated tool calls, growing command
+variants with the same empty failure result, or a bounded streak of read-only
+Git inspection commands. File exploration separately warns on output volume,
+consecutive inspection calls, and repeated paths. These safeguards end a run
+with `needs_attention`; they do not silently drop tool-call results.
+
 ## Evidence-to-Claim
 
 Review runners use immutable bundles, provenance, source/chunk attribution,

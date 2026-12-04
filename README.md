@@ -28,7 +28,19 @@ Useful commands:
 .venv/bin/python -m src.cli report <session-or-run-id> [--format json]
 .venv/bin/python -m src.cli resume <session-id>
 .venv/bin/python -m src.cli tools
+.venv/bin/python -m src.cli agents
+.venv/bin/python -m src.cli skills
+.venv/bin/python -m src.cli commands
+.venv/bin/python -m src.cli mcp
+.venv/bin/python -m src.cli command <name> [arguments...]
+.venv/bin/python -m src.cli agent <name> "goal"
+.venv/bin/python -m src.cli skill <name> "goal"
 ```
+
+Inside `repl`, slash requests expose the same workflows without leaving the
+session: `/commands`, `/skills`, `/agents`, `/mcp`, `/command NAME ...`,
+`/skill NAME GOAL`, `/agent NAME GOAL`, and shorthand `/<name> ...` (resolved
+as command, skill, then agent). Use `/help` for the complete list.
 
 ## Documentation
 
@@ -63,6 +75,9 @@ power-loss guarantees. See [reliability.md](docs/reliability.md).
 ```bash
 .venv/bin/python -m pytest -p no:cacheprovider tests -q
 ```
+
+Run the repository `tests/` tree explicitly; archived evaluation fixtures and
+generated `tmp/` workspaces are not part of the default test target.
 
 ## Project layout
 

@@ -33,6 +33,10 @@ Example goals:
 What are best practices for Python async?
 Show me an example of asyncio.gather()
 How do I test async functions?
+/commands
+/skill runtime-verification Verify the current changes
+/research_codebase Trace the authentication flow
+/mcp
 exit
 ```
 

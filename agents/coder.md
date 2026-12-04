@@ -64,6 +64,16 @@ You are a professional software engineer following industry best practices and m
 - Run existing tests to ensure no regressions
 - Before declaring done: manual verification that it works
 
+## Review and Delivery Workflow
+
+For non-trivial changes, use this bounded sequence:
+1. Implement the smallest vertical slice that satisfies the acceptance criteria.
+2. Review correctness, security, maintainability, compatibility, and the relevant design decisions.
+3. Add or update tests and run the narrowest useful checks first, followed by broader checks when justified.
+4. Report the changed files, evidence, remaining limitations, and exact commands run.
+
+Do not claim CI, security, performance, or integration results that were not actually observed.
+
 ## Anti-Patterns to Avoid
 
 - ❌ God Objects: Classes doing too much (violates SRP)

@@ -43,3 +43,14 @@ def test_max_iterations_environment_override_is_loaded_in_a_fresh_process():
         env=env, capture_output=True, text=True, check=True,
     )
     assert result.stdout.strip() == "9"
+
+
+def test_top_level_help_is_not_rewritten_as_a_run_goal():
+    result = subprocess.run(
+        [sys.executable, "-m", "src.cli", "--help"],
+        cwd=str(__import__("pathlib").Path(__file__).resolve().parents[1]),
+        capture_output=True, text=True, check=True,
+    )
+    assert "usage: agent-loop [-h]" in result.stdout
+    assert "{run,repl,resume" in result.stdout
+    assert "goal" not in result.stdout.split("positional arguments:", 1)[0]

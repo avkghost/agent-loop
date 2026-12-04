@@ -135,12 +135,19 @@ def parse_args(args=None):
 
     commands_parser = subparsers.add_parser("commands", help="List custom commands")
     mcp_parser = subparsers.add_parser("mcp", help="List configured MCP servers")
+    mcp_parser.add_argument("--connect", action="store_true", help="Connect and show negotiated MCP diagnostics")
 
-    # Backward compatibility: if first arg isn't a subcommand, prepend "run"
+    # Backward compatibility: if first arg isn't a subcommand, prepend "run".
+    # Help is global parser input and must be handled before the shorthand rewrite;
+    # otherwise ``agent-loop --help`` becomes a goal named ``--help``.
     if args is None:
         args = sys.argv[1:]
+    else:
+        args = list(args)
 
-    if args and args[0] not in ["run", "repl", "resume", "sessions", "inspect", "report", "tools", "config", "agent", "agents", "skill", "skills", "command", "commands", "mcp"]:
+    subcommands = {"run", "repl", "resume", "sessions", "inspect", "report", "tools", "config",
+                   "agent", "agents", "skill", "skills", "command", "commands", "mcp"}
+    if args and args[0] not in subcommands and args[0] not in {"-h", "--help"}:
         args = ["run"] + args
 
     return parser.parse_args(args)
@@ -185,6 +192,20 @@ def _redact_mcp_value(value):
                 redact_next = True
         return redacted
     return value
+
+
+def _jsonable_cli(value):
+    """Render SDK/Pydantic MCP results for explicit CLI commands."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _jsonable_cli(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable_cli(item) for item in value]
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        return _jsonable_cli(dump(mode="json"))
+    return str(value)
 
 
 def _print_mcp_servers() -> None:
@@ -267,6 +288,11 @@ def _resolve_slash_request(text: str):
     args = parts[1:]
     if verb in {"commands", "skills", "agents", "mcp", "help"}:
         return {"kind": "list", "name": verb, "args": args}
+    if verb in {"resource", "prompt"}:
+        if len(args) < 2:
+            print(f"❌ /{verb} requires SERVER and NAME/URI")
+            return None
+        return {"kind": verb, "name": args[0], "args": args[1:]}
 
     commands = load_commands()
     skills = load_skills()
@@ -306,7 +332,8 @@ def _repl_slash_listing(name: str) -> bool:
     elif name == "mcp":
         _print_mcp_servers()
     elif name == "help":
-        print("Slash commands: /commands, /skills, /agents, /mcp, /command NAME [args], /skill NAME GOAL, /agent NAME GOAL")
+        print("Slash commands: /commands, /skills, /agents, /mcp, /resource SERVER URI, /prompt SERVER NAME [key=value]")
+        print("               /command NAME [args], /skill NAME GOAL, /agent NAME GOAL")
     else:
         return False
     return True
@@ -612,6 +639,26 @@ def _main(args=None):
                         if slash["kind"] == "list":
                             _repl_slash_listing(slash["name"])
                             continue
+                        if slash["kind"] in {"resource", "prompt"}:
+                            manager = repl_session.mcp_client
+                            server_name, values = slash["name"], slash["args"]
+                            try:
+                                if slash["kind"] == "resource":
+                                    result = runtime.event_loop.run_until_complete(
+                                        manager.read_resource(server_name, values[0]))
+                                else:
+                                    prompt_args = {}
+                                    for item in values[1:]:
+                                        if "=" not in item:
+                                            raise ValueError("prompt arguments must use key=value")
+                                        key, value = item.split("=", 1)
+                                        prompt_args[key] = value
+                                    result = runtime.event_loop.run_until_complete(
+                                        manager.get_prompt(server_name, values[0], prompt_args))
+                                print(json.dumps(_jsonable_cli(result), indent=2, ensure_ascii=False))
+                            except Exception as exc:
+                                print(f"❌ MCP {slash['kind']} failed: {type(exc).__name__}: {exc}")
+                            continue
                         selected = slash["selected"]
                         arguments = slash["args"]
                         if slash["kind"] == "command" and selected.handler is not None:
@@ -904,6 +951,15 @@ def _main(args=None):
 
     elif command == "mcp":
         _print_mcp_servers()
+        if parsed.connect:
+            manager = MCPClientManager()
+            event_loop = asyncio.new_event_loop()
+            try:
+                event_loop.run_until_complete(manager.connect_all(load_mcp_config()))
+                print(json.dumps(manager.diagnostics(), indent=2, ensure_ascii=False))
+            finally:
+                event_loop.run_until_complete(manager.close_all())
+                event_loop.close()
 
     elif command == "command":
         commands = load_commands()

@@ -184,6 +184,16 @@ def test_the_stub_offers_its_required_arguments_to_the_model(stub_client):
     assert set(offered["mcp_stub_lookup"]["properties"]) == {"query", "library_name"}
 
 
+def test_modern_client_negotiates_mcp_2_and_reports_capabilities(stub_client):
+    manager, event_loop = stub_client
+    diagnostics = manager.diagnostics()["stub"]
+    assert diagnostics["transport"] == "stdio"
+    assert diagnostics["protocol_version"] == "2026-07-28"
+    assert diagnostics["capabilities"]["tools"] is not None
+    assert event_loop.run_until_complete(manager.list_resources("stub"))["stub"] == []
+    assert event_loop.run_until_complete(manager.list_prompts("stub"))["stub"] == []
+
+
 def test_the_stub_offers_nested_arguments_with_their_references(stub_client):
     manager, _ = stub_client
     configure = next(t["function"]["parameters"] for t in manager.get_openai_tools()

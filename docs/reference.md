@@ -8,7 +8,7 @@ An autonomous agent loop framework with extensible agents, skills, and MCP (Mode
 - Executes autonomous agent loops through a compatible chat-completions API, primarily for locally hosted LLMs
 - Supports pluggable **agents** (personalized AI roles) and **skills** (capability packages)
 - Integrates **MCP tools** for external system access (APIs, files, commands)
-- Provides CLI with subcommands for interactive (`repl`) and one-shot (`run`) execution
+- Provides CLI subcommands for one-shot, interactive, session, reporting, agent, skill, command, tool, config, and MCP workflows
 - Manages session history, token budgets, and response caching
 - Loads project-specific rules from `AGENTS.md` guidelines
 
@@ -25,6 +25,10 @@ agent-loop/
 │   ├── skills_loader.py  # Load & manage skills
 │   ├── commands_loader.py # Load & manage CLI commands
 │   ├── session.py        # Session persistence
+│   ├── runtime.py        # Multi-goal session ownership and shutdown
+│   ├── exploration.py    # File-exploration guardrails
+│   ├── verification.py   # Trusted acceptance checks
+│   ├── instructions.py   # AGENTS.md discovery and linked documents
 │   ├── tokenizer.py      # Token counting
 │   ├── envelope.py       # API request/response wrapping
 │   ├── render.py         # Format output
@@ -82,7 +86,7 @@ python3 agent_loop.py run "Fix the bug" --config agent_loop.llamacpp.yaml
 ## Installation
 
 ### Prerequisites
-- **Python 3.8+** — Main runtime
+- **Python 3.11+** — Main runtime
 - **LM Studio or a compatible llama.cpp `llama-server`** — Choose an inference backend and load a compatible model
 - **Node.js 14+** (with npm) — Needed only when using MCP servers distributed through npm, such as Context7 or context-mode
 
@@ -90,7 +94,7 @@ python3 agent_loop.py run "Fix the bug" --config agent_loop.llamacpp.yaml
 
 ```bash
 # Verify Python
-python3 --version  # Should be 3.8+
+python3 --version  # Should be 3.11+
 
 # Optional: verify Node.js & npm when using npm-based MCP servers
 node --version     # Should be 14+
@@ -194,6 +198,12 @@ The REPL keeps **one session** for every goal you enter. Conversation history, r
 
 **Permission prompts.** A permission prompt accepts only one deliberate key (`1`, `2`, or `3`). Text pasted or typed as a burst, and any key that is not one of those, is ignored and the prompt keeps waiting. Ctrl-C denies. On a terminal without bracketed paste, a single pasted `1`, `2`, or `3` delivered as one byte cannot be told apart from a keypress; paste into such a terminal while a permission prompt is open is not safe.
 
+**Slash requests.** Within the REPL, `/commands`, `/skills`, `/agents`, `/mcp`,
+and `/help` list information without starting a model run. `/command NAME ...`,
+`/skill NAME GOAL`, and `/agent NAME GOAL` run named workflows in the existing
+session. A shorthand `/<name> ...` resolves command, skill, then agent. The
+session keeps its history, approvals, and managed jobs across these workflows.
+
 #### 3. **Run with a named agent**
 Use a specific agent persona with predefined system prompt and tool access:
 ```bash
@@ -202,7 +212,10 @@ python3 agent_loop.py agent researcher "Research best practices for Python async
 python3 agent_loop.py agent investigator "Debug the socket timeout issue"
 ```
 
-Available agents: `coder`, `investigator`, `researcher`, `code-reviewer`, `local-assistant`
+The live agent set is loaded from `agents/*.md`; list it with
+`python3 agent_loop.py agents`. The current repository includes
+`architect-reviewer`, `code-reviewer`, `codebase-researcher`, `coder`, `design`,
+`investigator`, `local-assistant`, `planner`, and `researcher`.
 
 #### 4. **Run with a skill**
 Use a skill (capability package) with restricted tool access:
@@ -211,24 +224,32 @@ python3 agent_loop.py skill data-analyst "Analyze the test results in test_repor
 python3 agent_loop.py skill python-helper "Format and lint the Python files"
 ```
 
+Skills are loaded from flat Markdown files or directory-form packages with a
+`SKILL.md`; directory packages may include scripts, references, and assets.
+Use `python3 agent_loop.py skills` for the live set.
+
+#### 5. **Run a custom command**
+
+```bash
+python3 agent_loop.py commands
+python3 agent_loop.py command design_feature "Design a feature for the API"
+python3 agent_loop.py command research_codebase "Trace the authentication flow"
+```
+
+Python modules in `commands/` provide direct handlers. Markdown files provide
+prompt templates executed by the normal loop, or bounded orchestration
+workflows when their YAML frontmatter declares `mode: orchestrate`.
+
 #### 5. **List available agents**
 ```bash
 python3 agent_loop.py agents
-# Output:
-# coder (0.7°)           — Professional software engineer
-# investigator          — Debugging and root-cause analysis
-# researcher           — Research & knowledge synthesis
-# code-reviewer        — Code review & quality assurance
-# local-assistant      — Local file operations
+# Output varies with the files in agents/. Use the command for the authoritative list.
 ```
 
 #### 6. **List available skills**
 ```bash
 python3 agent_loop.py skills
-# Output:
-# data-analyst         — Analyze data, extract insights
-# python-helper        — Python code formatting & linting
-# research-assistant   — Web research & information gathering
+# Output varies with the files in skills/. Use the command for the authoritative list.
 ```
 
 #### 7. **View configuration**
@@ -281,11 +302,11 @@ Each criterion's latest result and evidence are printed. On `resume`, the truste
 
 | Option | Commands | Description |
 |--------|----------|-------------|
-| `--allow` | `run`, `repl`, `agent`, `skill` | Allow all tools (skip permission prompts) |
-| `--config FILE` | `run`, `repl`, `agent`, `skill`, `tools`, `config` | Load custom config file |
-| `--cache` | `run`, `repl`, `agent`, `skill` | Enable response caching |
-| `--criteria PATH` | `run`, `resume` | Trusted acceptance criteria (see Verify a task) |
-| `--verification-cycles N` | `run`, `resume` | Verification attempts, 1 to 10 (default 2) |
+| `--allow` | `run`, `repl`, `resume`, `agent`, `skill`, `command` | Allow all tools (skip permission prompts) |
+| `--config FILE` | `run`, `repl`, `resume`, `agent`, `skill`, `command`, `tools`, `config` | Load custom config file |
+| `--cache` | `run`, `repl`, `resume`, `agent`, `skill` | Enable response caching |
+| `--criteria PATH` | `run`, `resume`, `agent`, `skill`, `command` | Trusted acceptance criteria (see Verify a task) |
+| `--verification-cycles N` | `run`, `resume`, `agent`, `skill`, `command` | Verification attempts, 1 to 10 (default 2) |
 
 ### Examples
 
@@ -333,45 +354,40 @@ Agents are AI personas with specific expertise and tool access. Each has a custo
 
 **Available Agents:**
 
-1. **coder** — Professional software engineer
-   - Expertise: Implementation, SOLID principles, best practices
-   - Tools: `run_command`, `read_file`, `write_file`, `list_directory`
-   - Temp: 0.7
-
-2. **investigator** — Root-cause analysis & debugging
-   - Expertise: Tracing issues, reading logs, identifying patterns
-   - Tools: `run_command`, `read_file`, `list_directory`, `grep`
-   - Temp: 0.5
-
-3. **researcher** — Knowledge synthesis & learning
-   - Expertise: Gathering info, comparing approaches, explaining concepts
-   - Tools: `run_command`, `read_file`, `search_docs`
-   - Temp: 0.3
-
-4. **code-reviewer** — Code quality & security
-   - Expertise: Best practices, performance, security, maintainability
-   - Tools: `read_file`, `list_directory`, `git`
-   - Temp: 0.3
-
-5. **local-assistant** — File & system operations
-   - Expertise: File management, scripting, automation
-   - Tools: `run_command`, `read_file`, `write_file`, `list_directory`
-   - Temp: 0.5
+Agent definitions are loaded dynamically from `agents/*.md`, and their
+front-matter `name` is authoritative. The current repository contains
+`architect-reviewer`, `code-reviewer`, `codebase-researcher`, `coder`, `design`,
+`investigator`, `local-assistant`, `planner`, and `researcher`. Use
+`python3 agent_loop.py agents` for descriptions and declared tool counts.
 
 ### Skills (Capability Packages)
 Skills provide restricted tool sets for specialized tasks.
 
 **Available Skills:**
 
-1. **data-analyst** — Data analysis & insights
-   - Tools: `run_command`, `read_file`, `list_directory`
+Skills are loaded dynamically from flat `skills/<name>.md` files and
+directory-form `skills/<name>/SKILL.md` packages. The current repository
+contains `data-analyst`, `python-helper`, `research-assistant`, and
+`runtime-verification`. Use `python3 agent_loop.py skills` for descriptions,
+allowed tools, and package form.
 
-2. **python-helper** — Python code formatting
-   - Tools: `run_command`, `read_file`, `write_file`
-   - Scripts: `format_check.py` for linting
+### Commands
 
-3. **research-assistant** — Information gathering
-   - Tools: `search_docs`, `read_file`, `run_command`
+Commands are loaded from `commands/*.py` and `commands/*.md`. The current
+repository exposes `info` (Python handler), `design_feature` and
+`research_codebase` (Markdown orchestration commands). Use `python3 agent_loop.py commands`
+for the live list. Orchestrated Markdown commands declare explicit named agents,
+run at most four workstreams with a default concurrency of two, and synthesize
+bounded child results in the parent session.
+
+### MCP server listing
+
+`python3 agent_loop.py mcp` lists configured MCP servers and transport types.
+Use `python3 agent_loop.py mcp --connect` to connect and report negotiated MCP
+protocol versions and capabilities. MCP 2.0 servers use protocol version
+`2026-07-28`; older servers are negotiated through the SDK compatibility path.
+Sensitive values such as API keys are redacted. The same listing is available
+as `/mcp` in the interactive REPL.
 
 ## Configuration
 
@@ -384,6 +400,11 @@ Key settings:
 LM_STUDIO_URL = "http://localhost:1234/v1/chat/completions"
 MODEL_NAME = "zai-org/glm-4.7-flash"
 LM_STUDIO_TIMEOUT = 300              # Per-read timeout for streamed responses
+LM_STUDIO_CONNECT_TIMEOUT = 5        # Connection timeout
+MCP_TOOL_TIMEOUT = 30                # MCP call timeout
+LM_STUDIO_RETRIES = 2                # Timeout retries
+LM_STUDIO_RETRY_BASE = 10            # Initial retry backoff
+LM_STUDIO_RETRY_BACKOFF = 2.0        # Backoff multiplier
 
 # Loop Control
 MAX_ITERATIONS = 100
@@ -395,6 +416,14 @@ MODEL_CONTEXT_WINDOW = 131072          # Model's actual context window
 REQUEST_MAX_TOKENS = 8192              # Per-request output limit (YAML: REQUEST_MAX_TOKENS)
 TEMPERATURE = None                     # Explicit sampling temperature (YAML: TEMPERATURE); None = LM Studio's setting
 
+# File exploration and session diagnostics
+FILE_READ_MAX_BYTES = 1048576          # 1 MiB unbounded read cap
+DIRECTORY_LIST_MAX_ENTRIES = 1000
+EXPLORATION_WARNING_BYTES = 2097152
+EXPLORATION_WARNING_CALLS = 12
+EXPLORATION_REPEAT_PATH_LIMIT = 3
+SESSION_STALE_AFTER_SECONDS = 600
+
 # Tool Access
 ALLOWED_TOOLS = {"ls", "cat", "grep", "find", ...}
 ALLOWED_MCP_TOOLS = set()              # Dynamically populated
@@ -403,7 +432,7 @@ ALLOW_ALL = False                      # CLI --allow flag
 
 **Important:** Update `MODEL_CONTEXT_WINDOW` to match your loaded model's actual context size. See [Token Management](#token-management) for details.
 
-The name `LM_STUDIO_URL` is retained for compatibility, but it is used as the generic API endpoint for the selected backend. The current implementation has no separate provider or authentication setting. YAML configuration files can override `LM_STUDIO_URL`, `LM_STUDIO_TIMEOUT`, `LM_STUDIO_CONNECT_TIMEOUT`, `MODEL_NAME`, `MAX_ITERATIONS`, `MAX_TOKENS`, `COMPACT_THRESHOLD`, `ALLOWED_TOOLS`, `REQUEST_MAX_TOKENS`, and `TEMPERATURE`. `MODEL_CONTEXT_WINDOW` is defined in `src/config.py` only.
+The name `LM_STUDIO_URL` is retained for compatibility, but it is used as the generic API endpoint for the selected backend. The current implementation has no separate provider or authentication setting. YAML configuration files can override `LM_STUDIO_URL`, `LM_STUDIO_TIMEOUT`, `LM_STUDIO_CONNECT_TIMEOUT`, `MODEL_NAME`, `MAX_ITERATIONS`, `MAX_TOKENS`, `COMPACT_THRESHOLD`, `ALLOWED_TOOLS`, `REQUEST_MAX_TOKENS`, `FILE_READ_MAX_BYTES`, `DIRECTORY_LIST_MAX_ENTRIES`, `EXPLORATION_WARNING_BYTES`, `EXPLORATION_WARNING_CALLS`, `EXPLORATION_REPEAT_PATH_LIMIT`, `SESSION_STALE_AFTER_SECONDS`, and `TEMPERATURE`. `MODEL_CONTEXT_WINDOW` is defined in `src/config.py` only.
 
 **Generation parameters: who decides what.**
 - *LM Studio's sampling settings* (for example temperature when `TEMPERATURE` is unset, `top_p`, `top_k`, penalties, seed, and reasoning budget) are the default. Agent Loop never sends those fields.
@@ -477,7 +506,7 @@ llama-server -m /path/to/GLM-4.7-Flash.gguf -c 131072 --jinja --port 8080
 python3 agent_loop.py run "Fix the bug" --config agent_loop.llamacpp.yaml
 ```
 
-This example requires a `llama-server` endpoint compatible with the client's OpenAI-style streaming chat-completions and tool-call format. The context size is set by the server's `-c` flag. `LM_STUDIO_URL`, `MODEL_NAME`, `MAX_TOKENS`, `MAX_ITERATIONS`, `COMPACT_THRESHOLD`, `ALLOWED_TOOLS`, `REQUEST_MAX_TOKENS`, and `TEMPERATURE` can be set from a YAML file. `MODEL_CONTEXT_WINDOW` must be changed in `src/config.py`.
+This example requires a `llama-server` endpoint compatible with the client's OpenAI-style streaming chat-completions and tool-call format. The context size is set by the server's `-c` flag. `LM_STUDIO_URL`, `MODEL_NAME`, `MAX_TOKENS`, `MAX_ITERATIONS`, `COMPACT_THRESHOLD`, `ALLOWED_TOOLS`, `REQUEST_MAX_TOKENS`, and `TEMPERATURE` can be set from a YAML file. `MAX_ITERATIONS` can also be set through the environment, while `--max-iterations N` overrides both for a CLI invocation. `MODEL_CONTEXT_WINDOW` must be changed in `src/config.py`.
 
 ### Response Caching
 
@@ -604,7 +633,7 @@ Sessions saved by the current runtime use format 5, with `objective`, `summary`,
 - **Durable tool-call state.** Each call is persisted as `pending` before dispatch, `running` before external invocation, and then as `completed`, `failed`, or `unknown`. These records are authoritative and survive compaction; they are not reconstructed from summaries. A persistence failure stops execution before another external invocation.
 - **Interrupted runs.** Each assistant turn and each tool result is saved as it is recorded. If the process stops while a call is in progress, `resume` answers that call as interrupted. It does **not** re-run it. Whether its side effect happened is unknown and must be checked by hand.
 - **Resume restores the conversation history and the durable call records.** It does not restore an agent's position inside a loop iteration, and it cannot tell whether an unknown external effect happened. This is not crash-safe recovery and is not exactly-once execution.
-- **MCP calls** are awaited on the running agent loop. A validation error before submission (for example an invalid tool name) is a definitive failure. A transport failure, timeout, malformed response, or remote `isError` after submission is `unknown_outcome` and is never retried, because the remote side may already have acted.
+- **MCP calls** are awaited on the running agent loop. An unadvertised or locally rejected tool is a definitive failure before submission. A remote schema-validation response that explicitly rejects malformed arguments is a retryable validation failure. A transport failure, timeout, malformed response, or generic remote `isError` after submission is `unknown_outcome` and is never retried, because the remote side may already have acted.
 - **File writes** encode the content first and write a temporary file in the same directory before replacing the target. A failure before the replacement leaves the existing file unchanged and is reported as a definitive failure. Only a replacement that reports an error after the temporary file was consumed is `unknown_outcome`. `read_file` accepts UTF-8 text only; binary content is refused as a validation error.
 - **Path containment** is checked on resolved paths (symlinks followed) by path component. It is not an operating-system sandbox and does not defend against other processes changing the filesystem concurrently.
 - **Session writes** are validated, written to a same-directory temporary file, file-synced, atomically replaced, and followed by a directory fsync. This preserves the previous session when failure occurs before replacement and leaves a complete new session observable after replacement. The runtime does not claim power-loss durability for any particular filesystem, storage device, or hardware cache.
@@ -652,7 +681,7 @@ Recoverable tool errors do not end a run. The model sees the error and can conti
 
 **Evidence** records are runtime observations taken from the execution journal. Each names the journal call it came from, and each carries a short summary, never the tool's output. A completed call is a success observation, and an unknown call is an unknown observation, never a success. A model's own statements are not evidence, so a run is never verified because its output says so.
 
-**Acceptance criteria.** A program that calls the runtime API (`AgentSession.run_goal(goal, criteria=...)` or `agent_loop_async(..., criteria=...)`) may attach bounded criteria to a goal. The CLI does not supply criteria. Four criterion types are supported: a contained file exists, a bounded file-content check, a command with an expected exit code, and an owned managed job in an expected state. Criteria are bound to the run that receives them, and they cannot be changed or moved to another run.
+**Acceptance criteria.** The CLI accepts a JSON criteria document with `run`, `resume`, `agent`, `skill`, and `command`; the runtime API (`AgentSession.run_goal(goal, criteria=...)` or `agent_loop_async(..., criteria=...)`) may also attach bounded criteria to a goal. Four criterion types are supported: a contained file exists, a bounded file-content check, a command with an expected exit code, and an owned managed job in an expected state. `job_state` is runtime-only and cannot be declared in a JSON file. Criteria are bound to the run that receives them, and they cannot be changed or moved to another run.
 
 Only trusted criteria (origin `user` or `trusted`) are verified. A criterion proposed by the model (origin `model`) is never trusted: it cannot satisfy a missing requirement, and it cannot make a run verified.
 
@@ -784,7 +813,7 @@ python3 -m pytest tests/ -v
 
 - **Agents:** Create `.md` file in `agents/` with YAML frontmatter + system prompt
 - **Skills:** Create `.md` file in `skills/` with allowed tools
-- **Commands:** Create `.py` file in `commands/` inheriting from base command class
+- **Commands:** Create a `commands/*.py` module exporting a `COMMAND` mapping with `name`, `description`, and a callable `handler`, or add a Markdown prompt template in `commands/*.md`.
 - **Tools:** Add Python modules in `src/tools/` exposing tool functions
 
 ### Adding a New Agent
@@ -831,7 +860,7 @@ TOOLS = [
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+This project is licensed under the [MIT License](../LICENSE).
 
 ## Contributing
 

@@ -23,7 +23,7 @@
 - Shared fail-closed JSON schema validation for primary and follow-up review
   runners.
 - Exact classification, attribution, uncertainty, and insufficiency checks.
-- GLM and Qwen validation completed with reasoning disabled.
+- Provider compatibility validation completed with reasoning disabled.
 
 ## Explicit limitations
 

@@ -5,7 +5,7 @@ Quick reference with real-world scenarios and copy-paste examples.
 ## Prerequisites
 
 Before running any examples, ensure you have:
-- Python 3.8+ installed
+- Python 3.11+ installed
 - Node.js 14+ and npm installed (for MCP servers)
 - Runtime Python packages: `pip install -r requirements/base.txt`
 - Development and test packages: `pip install -r requirements/dev.txt`

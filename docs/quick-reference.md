@@ -24,6 +24,13 @@ python3 agent_loop.py agents
 # List skills
 python3 agent_loop.py skills
 
+# List custom commands and MCP servers
+python3 agent_loop.py commands
+python3 agent_loop.py mcp
+
+# Run a custom command
+python3 agent_loop.py command research_codebase "Trace the authentication flow"
+
 # Session management
 python3 agent_loop.py sessions              # List
 python3 agent_loop.py resume <session-id>   # Resume
@@ -31,6 +38,10 @@ python3 agent_loop.py resume <session-id>   # Resume
 # Config & tools
 python3 agent_loop.py config                # Show configuration
 python3 agent_loop.py tools                 # List available tools
+
+# Inspect or report a saved session
+python3 agent_loop.py inspect <session-or-run-id>
+python3 agent_loop.py report <session-or-run-id> --format json
 ```
 
 ## Command Options
@@ -40,23 +51,31 @@ python3 agent_loop.py tools                 # List available tools
 | `--allow` | Skip tool permission prompts | `agent coder "..." --allow` |
 | `--config FILE` | Use custom config | `run "..." --config custom.yaml` |
 | `--cache` | Enable response caching | `run "..." --cache` |
+| `--criteria PATH` | Verify against trusted JSON criteria | `run "..." --criteria criteria.json` |
+| `--verification-cycles N` | Retry failed trusted checks, 1–10 | `run "..." --verification-cycles 2` |
+| `--max-iterations N` | Limit loop iterations for this invocation | `run "..." --max-iterations 12` |
 
 ## Agents Quick Lookup
 
-| Agent | Best For | Temperature | Tools |
-|-------|----------|-------------|-------|
-| `coder` | Implementation, refactoring | 0.7 | run_command, read_file, write_file, list_directory |
-| `investigator` | Debugging, root cause analysis | 0.5 | run_command, read_file, list_directory, grep |
-| `researcher` | Explaining, learning, research | 0.3 | run_command, read_file, search_docs |
-| `code-reviewer` | Code review, security, performance | 0.3 | read_file, list_directory, git |
-| `local-assistant` | File operations, automation | 0.5 | run_command, read_file, write_file, list_directory |
+The current repository includes `architect-reviewer`, `code-reviewer`,
+`codebase-researcher`, `coder`, `design`, `investigator`, `local-assistant`,
+`planner`, and `researcher`. The authoritative list is always produced by:
+
+```bash
+python3 agent_loop.py agents
+```
+
+Agent front matter supplies its declared name, model label, temperature,
+maximum-token value, tool allowlist, and prompt. The primary loop currently
+uses the global generation settings; per-agent temperature and max-token
+fields are parsed metadata, not request overrides.
 
 **Choose by task:**
 - **"Implement this feature"** → `agent coder`
 - **"Why is this failing?"** → `agent investigator`
-- **"How do I...?"** → `agent researcher`
-- **"Review this code"** → `agent code-reviewer`
-- **"Organize files"** → `agent local-assistant`
+- **"Trace the codebase"** → `agent codebase-researcher`
+- **"Review this architecture"** → `agent architect-reviewer`
+- **"Plan this work"** → `agent planner`
 
 ## Skills Quick Lookup
 
@@ -64,8 +83,36 @@ python3 agent_loop.py tools                 # List available tools
 |-------|----------|---------------|
 | `runtime-verification` | Run and smoke-test the real application | run_command, read_file, list_directory |
 | `data-analyst` | CSV, JSON, logs, metrics | run_command, read_file, list_directory |
-| `python-helper` | Format, lint Python code | run_command, read_file, write_file |
-| `research-assistant` | Information gathering | search_docs, read_file, run_command |
+| `python-helper` | Python development and formatting | run_command, read_file, write_file, list_directory |
+| `research-assistant` | Systematic research and investigation | run_command, read_file, list_directory |
+
+Skills are loaded from flat `skills/<name>.md` files or directory-form
+`skills/<name>/SKILL.md` packages. Directory packages may also expose
+`scripts/`, `references/`, and `assets/` resources.
+
+## Custom commands
+
+Commands are loaded from `commands/*.py` handlers and `commands/*.md` prompt
+templates. The current repository exposes `info`, `design_feature`, and
+`research_codebase`; run `python3 agent_loop.py commands` for the live list.
+Markdown commands run through the normal Agent Loop tools by default. Commands
+with `mode: orchestrate` declare 1–4 named-agent workstreams in YAML
+frontmatter; they run with a default concurrency of 2 and synthesize results.
+In the REPL they can be invoked as `/command NAME ...` or with shorthand
+`/NAME ...`.
+
+## Slash requests in the REPL
+
+```text
+/commands   /skills   /agents   /mcp   /help
+/command NAME [arguments...]
+/skill NAME GOAL
+/agent NAME GOAL
+/<command-or-skill-or-agent> [arguments...]
+```
+
+All workflow requests stay in the existing session. Listing requests do not
+start a model run.
 
 ## Code Examples
 
@@ -82,7 +129,12 @@ python3 agent_loop.py repl
 
 All goals entered in one `repl` run share one session. Background jobs started by a goal keep running for later goals in that session. Leaving the REPL closes the session and stops its jobs. Approvals given with "Yes, this session" last for that session only. An unlisted command is approved by its exact text, and an MCP tool by its name. Codebase-search state is also session-local and is not saved.
 
-The runtime API (`AgentSession.run_goal(goal, criteria=...)`) can attach acceptance criteria to a goal; the CLI does not. Trusted criteria are checked by the runtime when the model stops. Model-proposed criteria are not trusted, and a model statement alone never makes a run verified. Sessions with criteria are saved as format 6.
+The runtime API (`AgentSession.run_goal(goal, criteria=...)`) and the CLI
+(`run`, `resume`, `agent`, `skill`, and `command` with `--criteria`) can attach
+trusted acceptance criteria to a goal. Trusted criteria are checked by the
+runtime when the model stops. Model-proposed criteria are not trusted, and a
+model statement alone never makes a run verified. Sessions with criteria are
+saved as format 6.
 
 ### Targeted: Use agent expertise
 ```bash
@@ -111,8 +163,14 @@ python3 agent_loop.py agent coder "Refactor" --config prod-config.yaml
 ```python
 LM_STUDIO_URL = "http://localhost:1234/v1/chat/completions"  # LLM endpoint
 MODEL_NAME = "zai-org/glm-4.7-flash"                          # Model to use
+LM_STUDIO_TIMEOUT = 300                                      # Per-read stream timeout
+LM_STUDIO_CONNECT_TIMEOUT = 5                                # Connection timeout
+MCP_TOOL_TIMEOUT = 30                                        # MCP call timeout
+LM_STUDIO_RETRIES = 2                                        # Timeout retries
 MAX_ITERATIONS = 100                                          # Max loop iterations
 MAX_TOKENS = 131072                                           # Total conversation budget
+COMPACT_THRESHOLD = 0.8                                       # Compact at 80%
+MODEL_CONTEXT_WINDOW = 131072                                # Model context window
 
 # Token Management (CRITICAL)
 MODEL_CONTEXT_WINDOW = 131072                                 # Model's actual context
@@ -120,7 +178,18 @@ REQUEST_MAX_TOKENS = 8192                                     # Per-request outp
 TEMPERATURE = None                                            # Explicit temperature 0-2; None leaves LM Studio's setting in effect
 
 ALLOWED_TOOLS = {"ls", "cat", "grep", ...}                   # Allowed shell commands
+ALLOWED_MCP_TOOLS = set()                                     # MCP allowlist
+FILE_READ_MAX_BYTES = 1048576                                 # 1 MiB unbounded read cap
+DIRECTORY_LIST_MAX_ENTRIES = 1000                             # Directory cap
+EXPLORATION_WARNING_BYTES = 2097152                           # 2 MiB warning
+EXPLORATION_WARNING_CALLS = 12                                # Consecutive-call warning
+EXPLORATION_REPEAT_PATH_LIMIT = 3                             # Repeat-path warning
+SESSION_STALE_AFTER_SECONDS = 600                             # Advisory report threshold
+TEMPERATURE = None                                            # Omit to use server setting
 ```
+
+`MAX_ITERATIONS` can also be set as an environment variable. The CLI
+`--max-iterations N` option overrides both the environment and YAML settings.
 
 **Token Configuration Examples:**
 - **8K model:** `MODEL_CONTEXT_WINDOW = 8192`, `REQUEST_MAX_TOKENS = 2048`
@@ -184,7 +253,7 @@ agents/coder.md (definition)
 
 ```bash
 # Prerequisites
-python3 --version  # 3.8+
+python3 --version  # 3.11+
 node --version     # 14+ (required for MCP servers)
 npm --version      # 6+
 
@@ -285,8 +354,8 @@ python3 agent_loop.py repl
 ```
 agent-loop/
 ├── README.md              # Full documentation ← START HERE
-├── EXAMPLES.md            # Detailed usage scenarios
-├── REFERENCE.md           # This file (quick reference)
+├── docs/examples.md       # Detailed usage scenarios
+├── docs/reference.md      # Full reference
 ├── agent_loop.py          # Entry point (delegates to src/)
 ├── requirements/          # Runtime and development dependencies
 │   ├── base.txt           # Runtime dependencies
@@ -332,7 +401,7 @@ A: Use `python3 agent_loop.py sessions` to list, then `resume <id>`.
 ## See Also
 
 - **Full Docs:** `README.md`
-- **Examples:** `EXAMPLES.md`
+- **Examples:** `docs/examples.md`
 - **Agent Definitions:** `agents/*.md`
 - **Skill Definitions:** `skills/*.md`
 - **Configuration:** `src/config.py`

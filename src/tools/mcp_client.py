@@ -63,11 +63,12 @@ class MCPClientManager:
         """Initialize the MCP client manager."""
         self.sessions = {}  # server_name -> ClientSession
         self.tools_cache = {}  # server_name -> list of tools
+        self.server_info = {}  # negotiated protocol, identity, capabilities, and transport
         self.exit_stack = None  # AsyncExitStack for managing context managers
 
-    async def connect_all(self, config: Dict[str, Any]) -> None:
+    async def connect_all(self, config_data: Dict[str, Any]) -> None:
         """Connect to all configured MCP servers."""
-        mcp_servers = config.get("mcpServers", {})
+        mcp_servers = config_data.get("mcpServers", {})
 
         if not mcp_servers:
             print("ℹ️ No MCP servers configured (mcp_servers.json is empty or missing)")
@@ -75,8 +76,9 @@ class MCPClientManager:
 
         # Try importing the MCP SDK
         try:
-            from mcp import ClientSession
-            from mcp.client.stdio import stdio_client, StdioServerParameters
+            from mcp.client import Client
+            from mcp.client.stdio import StdioServerParameters
+            from mcp.client.streamable_http import streamable_http_client
         except ImportError:
             print("⚠️ MCP SDK not available. Run: pip install mcp")
             print("   Proceeding with local tools only.")
@@ -90,34 +92,41 @@ class MCPClientManager:
             try:
                 print(f"🔗 Connecting to MCP server: {server_name}")
 
-                # Determine transport type
-                if server_config.get("type") == "http" or "url" in server_config:
-                    # HTTP/SSE transport — not yet implemented
-                    print(f"  ⚠️ Skipping {server_name}: HTTP transport not yet implemented")
-                    continue
-
-                # Stdio transport (command + args)
-                command = server_config.get("command")
-                args = server_config.get("args", [])
-
-                if not command:
-                    print(f"  ⚠️ Skipping {server_name}: stdio server requires 'command'")
-                    continue
-
                 try:
-                    # Create stdio transport
-                    stdio_params = StdioServerParameters(command=command, args=args)
+                    transport_name = "stdio"
+                    if server_config.get("type") == "http" or "url" in server_config:
+                        url = server_config.get("url")
+                        if not url:
+                            raise ValueError("HTTP server requires 'url'")
+                        transport_name = "streamable-http"
+                        import httpx2
+                        headers = server_config.get("headers", {})
+                        if not isinstance(headers, dict) or not all(
+                            isinstance(key, str) and isinstance(value, str)
+                            for key, value in headers.items()
+                        ):
+                            raise ValueError("HTTP headers must be a string-to-string object")
+                        http_client = httpx2.AsyncClient(
+                            headers=headers,
+                            timeout=float(server_config.get("timeout", config.MCP_TOOL_TIMEOUT)),
+                            follow_redirects=False,
+                        )
+                        await self.exit_stack.enter_async_context(http_client)
+                        transport = streamable_http_client(url, http_client=http_client)
+                        session = Client(transport, read_timeout_seconds=config.MCP_TOOL_TIMEOUT, mode="auto")
+                    else:
+                        command = server_config.get("command")
+                        if not command:
+                            raise ValueError("stdio server requires 'command'")
+                        stdio_params = StdioServerParameters(
+                            command=command,
+                            args=server_config.get("args", []),
+                            env=server_config.get("env"),
+                            cwd=server_config.get("cwd"),
+                        )
+                        session = Client(stdio_params, read_timeout_seconds=config.MCP_TOOL_TIMEOUT, mode="auto")
 
-                    # Enter the stdio_client context and get read/write streams
-                    transport = await self.exit_stack.enter_async_context(
-                        stdio_client(stdio_params)
-                    )
-                    read_stream, write_stream = transport
-
-                    # Create and initialize session
-                    session = ClientSession(read_stream, write_stream)
                     await self.exit_stack.enter_async_context(session)
-                    await session.initialize()
 
                     # Discover tools. A tool whose schema breaks the contract is reported and not offered to the model.
                     response = await session.list_tools()
@@ -126,8 +135,16 @@ class MCPClientManager:
 
                     self.sessions[server_name] = session
                     self.tools_cache[server_name] = tools
+                    self.server_info[server_name] = {
+                        "transport": transport_name,
+                        "protocol_version": getattr(session, "protocol_version", None),
+                        "server_info": _jsonable(getattr(session, "server_info", None)),
+                        "capabilities": _jsonable(getattr(session, "server_capabilities", None)),
+                        "tools": len(tools),
+                    }
 
-                    print(f"  ✅ Connected. Discovered {len(tools)} tool(s)")
+                    version = self.server_info[server_name]["protocol_version"] or "unknown"
+                    print(f"  ✅ Connected ({transport_name}, protocol {version}). Discovered {len(tools)} tool(s)")
 
                 except Exception as e:
                     print(f"  ⚠️ Connection failed: {e}")
@@ -156,6 +173,64 @@ class MCPClientManager:
                 tools.append(openai_tool)
 
         return tools
+
+    def diagnostics(self) -> Dict[str, Any]:
+        """Return negotiated MCP metadata without exposing live SDK objects."""
+        return copy.deepcopy(self.server_info)
+
+    def _selected_sessions(self, server_name: Optional[str]):
+        if server_name is not None:
+            session = self.sessions.get(server_name)
+            if session is not None:
+                yield server_name, session
+            return
+        yield from self.sessions.items()
+
+    async def list_resources(self, server_name: Optional[str] = None) -> Dict[str, list]:
+        """List resources from connected servers that advertise resources."""
+        result = {}
+        for name, session in self._selected_sessions(server_name):
+            capabilities = getattr(session, "server_capabilities", None)
+            if not capabilities or not getattr(capabilities, "resources", None):
+                result[name] = []
+                continue
+            response = await asyncio.wait_for(session.list_resources(), timeout=config.MCP_TOOL_TIMEOUT)
+            result[name] = list(getattr(response, "resources", []))
+        return result
+
+    async def read_resource(self, server_name: str, uri: str) -> Any:
+        """Read an advertised resource; never submit an unknown URI."""
+        session = self.sessions.get(server_name)
+        if session is None:
+            raise ValueError(f"No connection to MCP server: {server_name}")
+        resources = await self.list_resources(server_name)
+        advertised = {str(getattr(item, "uri", "")) for item in resources.get(server_name, [])}
+        if uri not in advertised:
+            raise ValueError(f"Resource is not advertised by server {server_name}: {uri}")
+        return await asyncio.wait_for(session.read_resource(uri), timeout=config.MCP_TOOL_TIMEOUT)
+
+    async def list_prompts(self, server_name: Optional[str] = None) -> Dict[str, list]:
+        """List prompts from connected servers that advertise prompts."""
+        result = {}
+        for name, session in self._selected_sessions(server_name):
+            capabilities = getattr(session, "server_capabilities", None)
+            if not capabilities or not getattr(capabilities, "prompts", None):
+                result[name] = []
+                continue
+            response = await asyncio.wait_for(session.list_prompts(), timeout=config.MCP_TOOL_TIMEOUT)
+            result[name] = list(getattr(response, "prompts", []))
+        return result
+
+    async def get_prompt(self, server_name: str, name: str, arguments: Optional[Dict[str, str]] = None) -> Any:
+        """Retrieve an advertised prompt without exposing it as an implicit model tool."""
+        session = self.sessions.get(server_name)
+        if session is None:
+            raise ValueError(f"No connection to MCP server: {server_name}")
+        prompts = await self.list_prompts(server_name)
+        advertised = {str(getattr(item, "name", "")) for item in prompts.get(server_name, [])}
+        if name not in advertised:
+            raise ValueError(f"Prompt is not advertised by server {server_name}: {name}")
+        return await asyncio.wait_for(session.get_prompt(name, arguments or {}), timeout=config.MCP_TOOL_TIMEOUT)
 
     async def call_tool(self, prefixed_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """Call an MCP tool and return the result in our envelope format."""
@@ -228,4 +303,19 @@ class MCPClientManager:
             # Always clear references
             self.sessions.clear()
             self.tools_cache.clear()
+            self.server_info.clear()
             self.exit_stack = AsyncExitStack()
+
+
+def _jsonable(value: Any) -> Any:
+    """Convert SDK/Pydantic metadata into JSON-shaped diagnostics."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_jsonable(item) for item in value]
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        return _jsonable(dump(mode="json"))
+    return str(value)
